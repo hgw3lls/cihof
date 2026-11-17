@@ -358,7 +358,7 @@ export function Wall({ people, layout: arrange, width, height = field.height, to
           <button
             type="button"
             className="field__centre"
-            aria-label="Back to the centre"
+            aria-label="Back to the center"
             data-away={zoomed || Math.abs(view.pan.x) > 1 || Math.abs(view.pan.y) > 1 ? 'true' : undefined}
             onClick={() => setView(homeView)}
           >

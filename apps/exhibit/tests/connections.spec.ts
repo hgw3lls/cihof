@@ -25,7 +25,7 @@ test('the lens is offered, and Places is a layer of it rather than a lens of its
 
 test('it opens on somebody, their ties round them, each worded', async ({ page }) => {
   await openConnections(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^At the centre: /);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^At the center: /);
   expect(await ties(page).count()).toBeGreaterThan(0);
   // A tie reads out as the person and the claim.
   expect(await ties(page).first().getAttribute('aria-label')).toMatch(/^.+, .+/);
@@ -117,7 +117,7 @@ test('zoom goes out and in, and back to the centre', async ({ page }) => {
   await expect(level).toHaveText('100%');
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect(level).toHaveText('130%');
-  await page.getByRole('button', { name: 'Back to the centre' }).click();
+  await page.getByRole('button', { name: 'Back to the center' }).click();
   await expect(level).toHaveText('100%');
   await page.getByRole('button', { name: 'Zoom out' }).click();
   await page.getByRole('button', { name: 'Zoom out' }).click();

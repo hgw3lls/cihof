@@ -153,7 +153,7 @@ export function shared(
   if (a.classYear && a.classYear === b.classYear) return `Both were inducted in ${a.classYear}${alsoHonored}.`;
   if (community) return `Both come from Cleveland's ${community} community${alsoHonored}.`;
   if (contribution) return `Both are honored for ${contribution.toLowerCase()}.`;
-  return 'Nothing in the records links them yet — which is its own kind of story.';
+  return 'Nothing in the records links them yet.';
 }
 
 /** A place brought to the centre of Connections: what it is, and the people a curator tied to it. */

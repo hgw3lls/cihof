@@ -52,7 +52,7 @@ test('a film plays on black with light text, even in the light theme', async ({ 
 
 test('a visitor can switch the colours, and the next visitor meets the admin’s choice', async ({ page }) => {
   await begin(page, './?theme=dark');
-  await page.getByRole('button', { name: 'Light colours' }).click();
+  await page.getByRole('button', { name: 'Light colors' }).click();
   expect(await ground(page)).toBe(light);
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.locator('.attract')).toBeVisible();

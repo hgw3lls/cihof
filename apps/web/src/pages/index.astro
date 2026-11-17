@@ -9,7 +9,7 @@ const asset = (path: string) => `${base}${path.replace(/^\//, '')}`;
 ---
 <Layout
   title="Cleveland International Hall of Fame"
-  description={`${people.length} people recognised for their contribution to Greater Cleveland's international communities.`}
+  description={`${people.length} people recognized for their contribution to Greater Cleveland's international communities.`}
 >
   <h1>The collection</h1>
   <p class="meta">{people.length} people, {new Set(people.map((person) => person.classYear).filter(Boolean)).size} induction classes.</p>

@@ -403,10 +403,10 @@ function drawDiagram(input: DiagramInput, phone: boolean, zoomed: number, screen
   return {
     slots, labels, arcs, markers, rail: false,
     order: map.placed.map((entry) => entry.person.id),
-    title: map.focus ? (focus ? map.focus.name : `At the centre: ${map.focus.name}`) : 'Connections',
+    title: map.focus ? (focus ? map.focus.name : `At the center: ${map.focus.name}`) : 'Connections',
     subtitle: map.focus
       ? `${map.clusterSize > 1 ? `${map.clusterSize - 1} connected` : 'no tie in these layers'}${map.islands > 0 ? ` · ${map.islands} other groups` : ''}`
-      : nodes.length === 0 ? 'every layer is off · turn one on below' : 'touch anyone to bring them to the centre',
+      : nodes.length === 0 ? 'every layer is off · turn one on below' : 'touch anyone to bring them to the center',
   };
 }
 
