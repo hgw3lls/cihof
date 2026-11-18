@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dataFolderProblem, freePort, installRuntime, isExportedFile, isOwnPage, isUpdateFile, isWebAddress, syncDataFolder } from './runtime.mjs';
+import { clearSavedState, dataFolderProblem, freePort, installRuntime, isExportedFile, isOwnPage, isUpdateFile, isWebAddress, syncDataFolder } from './runtime.mjs';
 
 /**
  * The CIHOF staff portal: the staff review app, installed on a staff computer.
@@ -76,6 +76,8 @@ async function start() {
         { label: 'Copy the latest records again', click: () => launch() },
         { label: 'Choose the data folder…', click: () => chooseFolder() },
         { label: 'Show exported decisions', click: () => { mkdirSync(exportDir(), { recursive: true }); shell.openPath(exportDir()); } },
+        { type: 'separator' },
+        { label: 'Start fresh on this computer…', click: () => startFresh() },
         { type: 'separator' },
         process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' },
       ],
@@ -225,6 +227,37 @@ async function openFromDisplay(details) {
   return { ok: true };
 }
 
+/**
+ * Forgets what this computer kept (the working copy and the settings), so
+ * the app opens as if newly installed. Both go to the Bin, where they can be
+ * taken back out; display updates and exported decisions in Documents stay.
+ */
+async function startFresh() {
+  const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Bin';
+  const answer = await dialog.showMessageBox(win, {
+    type: 'warning',
+    buttons: ['Start fresh', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Start fresh on this computer?',
+    detail: 'The app forgets the content it is working on, any changes saved in it that are not yet in a display update, '
+      + 'decisions not yet exported, and its settings. They go to the ' + bin + ', where they can be put back. '
+      + 'Display updates and exported decisions in Documents are kept.\n\n'
+      + 'Afterwards, open a display\'s content or connect to a display to begin again.',
+  });
+  if (answer.response !== 0) return false;
+  await stopServerAndWait();
+  status('starting', 'Starting fresh…');
+  try {
+    await clearSavedState(app.getPath('userData'), (path) => shell.trashItem(path));
+  } catch (error) {
+    status('problem', `Not everything could be moved to the ${bin}. Close the app and try again.`, String(error?.message ?? error));
+    return false;
+  }
+  await launch();
+  return true;
+}
+
 function runPortal(args, environment = {}) {
   return new Promise((done) => {
     const output = [];
@@ -323,4 +356,15 @@ function stopServer() {
   const current = server;
   server = null;
   if (current && current.exitCode === null) current.kill();
+}
+
+/** Stops the review and waits until it has gone, so no file of the working copy is still held open (Windows will not move one that is). */
+function stopServerAndWait() {
+  const current = server;
+  stopServer();
+  if (!current || current.exitCode !== null) return Promise.resolve();
+  return new Promise((done) => {
+    const timer = setTimeout(done, 5000);
+    current.once('exit', () => { clearTimeout(timer); done(); });
+  });
 }

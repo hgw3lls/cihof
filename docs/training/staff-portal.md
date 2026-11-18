@@ -215,6 +215,7 @@ a website, a public share or a link anybody can open. Staff guide, section 8.
 | *made from an earlier version* | Section 4: start again from what the display shows. |
 | The portal cannot connect | Check the address and the code against the display's admin panel (the code changes each time it is opened, and the connection closes when its time is up). The staff computer must be on the museum network; on the display, Windows may need to allow *CIHOF Exhibit* through its firewall. Or use a USB stick. |
 | The connection closed by itself | Its time was up, or too many requests came without the right code. Open it again; it shows a new code. |
+| The portal opens on old content, or the title bar says *the data folder cannot be reached* | It is still on what it kept from before. **File › Start fresh on this computer…** forgets it (changes not yet in a display update go with it), then open a display's content or connect to a display. What it forgot is in the Bin (Recycle Bin on Windows) if it is wanted back; display updates in Documents are kept. |
 
 ## 11. What still needs a developer
 
