@@ -87,26 +87,147 @@
     view.append(el('p', { class: 'prompt' }, prompt), dots, error, pad);
   }
 
+  // The panel is organized into pages, one at a time, chosen from the menu
+  // down its side. The page chosen stays chosen while the panel is open.
+  let page = 'overview';
+
   function panel(state) {
     document.onkeydown = null;
     const act = (name, confirmText) => async () => {
       if (confirmText && !window.confirm(confirmText)) return;
       await api.action(name);
     };
+    const refresh = (next) => panel({ ...state, ...next, unlocked: true });
     const toggle = (key, label, help) => el('div', { class: 'toggle' },
       el('div', {}, el('strong', {}, label), el('p', { class: 'muted' }, help)),
       el('button', {
         type: 'button', 'aria-pressed': String(state.debug[key]),
-        onclick: async () => { const next = await api.setDebug({ [key]: !state.debug[key] }); panel({ ...state, ...next, unlocked: true }); },
+        onclick: async () => refresh(await api.setDebug({ [key]: !state.debug[key] })),
       }, state.debug[key] ? 'On' : 'Off'),
     );
     const times = ['off', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00'];
     if (!times.includes(state.settings.restartAt)) times.push(state.settings.restartAt);
 
-    view.replaceChildren(
-      attractSection(state),
+    const status = displayStatus(state);
+    const pages = [
+      { id: 'overview', label: 'This display', draw: () => overview(state, status, go) },
+      { id: 'attract', label: 'Attract screen', draw: () => attractSection(state) },
+      { id: 'films', label: 'Films', badge: status.films, draw: () => filmsSection(state) },
+      { id: 'content', label: 'Content', badge: status.content, draw: () => contentSection(state) },
+      { id: 'connection', label: 'Staff connection', badge: status.connection, draw: () => connectionSection(state) },
+      {
+        id: 'app', label: 'Exhibit and app', draw: () => el('section', {},
+          el('h2', {}, 'Exhibit'),
+          el('p', { class: 'muted' }, 'For when the exhibit is stuck, or showing the wrong thing.'),
+          el('div', { class: 'row' },
+            el('button', { type: 'button', onclick: act('home') }, 'Back to the start'),
+            el('button', { type: 'button', onclick: act('reload') }, 'Reload'),
+            el('button', { type: 'button', onclick: act('recovery') }, 'Recovery panel'),
+          ),
+          el('h2', {}, 'Application'),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Restart app'), el('p', { class: 'muted' }, 'Closes and opens the exhibit again. Visitors see it come back in a few seconds.')),
+            el('button', { type: 'button', onclick: act('restart', 'Restart the exhibit app now?') }, 'Restart app'),
+          ),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Sign out of Windows'), el('p', { class: 'muted' }, 'To reach the administrator account, for example to install a new version of the app. The exhibit comes back when the display account signs in again, or the PC restarts.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('signout', 'Close the exhibit and sign out of Windows? The PC goes to its sign-in screen, where an administrator can sign in, for example to install a new version of the app. The exhibit comes back when the display account signs in again, or the PC restarts.') }, 'Sign out of Windows'),
+          ),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Exit to desktop'), el('p', { class: 'muted' }, 'Closes the exhibit and shows the Windows desktop. On an account set up to run only the exhibit there is no desktop, and the screen stays black: sign out instead.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('exit', 'Close the exhibit and show the desktop? It stays closed until it is started again or the PC restarts.') }, 'Exit to desktop'),
+          ),
+        ),
+      },
+      {
+        id: 'settings', label: 'Settings', badge: status.debug, draw: () => el('section', {},
+          el('h2', {}, 'Settings'),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Keeps a display that runs for months from slowing down.')),
+            el('select', {
+              'aria-label': 'Daily restart time',
+              onchange: async (event) => { await api.setSetting('restartAt', event.target.value); },
+            }, ...times.map((time) => el('option', { value: time, ...(time === state.settings.restartAt ? { selected: '' } : {}) }, time === 'off' ? 'Off' : time))),
+          ),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Start at sign-in'), el('p', { class: 'muted' }, 'Opens the exhibit when this computer account signs in.')),
+            el('button', {
+              type: 'button', 'aria-pressed': String(state.settings.startAtLogin),
+              onclick: async () => refresh(await api.setSetting('startAtLogin', !state.settings.startAtLogin)),
+            }, state.settings.startAtLogin ? 'On' : 'Off'),
+          ),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Admin passcode'), el('p', { class: 'muted' }, 'The digits that open this panel.')),
+            el('button', { type: 'button', onclick: () => changePasscode(state) }, 'Change passcode'),
+          ),
+          el('h2', {}, 'Debugging'),
+          el('p', { class: 'note' }, 'For a developer. These turn themselves off when the app next restarts, including the nightly restart.'),
+          toggle('devtools', 'Developer tools', 'Opens Chromium developer tools and allows browser shortcuts (reload, zoom, inspect).'),
+          toggle('menus', 'Menus and window', 'Shows the app in a normal window with its menu bar and a right-click menu.'),
+          toggle('cursor', 'Mouse pointer', 'Shows the pointer, which is hidden on the touchscreen.'),
+        ),
+      },
+    ];
+    if (!pages.some((each) => each.id === page)) page = 'overview';
 
+    // Moving to another page reads the display's state again, so the menu's
+    // badges follow what was done on the page before.
+    function go(id) {
+      page = id;
+      api.state().then((next) => (next.unlocked ? panel({ ...next, unlocked: true }) : render())).catch(draw);
+    }
+    function draw() {
+      const current = pages.find((each) => each.id === page);
+      view.replaceChildren(el('div', { class: 'layout' },
+        el('nav', { class: 'menu', 'aria-label': 'Settings pages' },
+          ...pages.map((each) => el('button', {
+            type: 'button', ...(each.id === page ? { 'aria-current': 'page' } : {}),
+            onclick: () => go(each.id),
+          }, el('span', {}, each.label), ...(each.badge ? [el('span', { class: `badge badge--${each.badge.tone}` }, each.badge.text)] : []))),
+        ),
+        el('div', { class: 'page' }, current.draw()),
+      ));
+      view.querySelector('.page').scrollTop = 0;
+    }
+    draw();
+  }
+
+  /** What needs attention, for the menu and the overview: films missing, an update waiting, a connection open, debugging on. */
+  function displayStatus(state) {
+    const films = state.films ?? { total: 0, inFolder: 0, inApp: 0, folder: null, folderFound: false };
+    const missing = films.total - films.inFolder - films.inApp;
+    const content = state.content ?? {};
+    const debugOn = Object.values(state.debug ?? {}).some(Boolean);
+    return {
+      films: films.total === 0 ? null
+        : films.folder && !films.folderFound ? { tone: 'warn', text: 'Not found' }
+          : missing > 0 ? { tone: 'warn', text: `${missing} missing` }
+            : { tone: 'ok', text: 'All found' },
+      content: content.unavailable ? { tone: 'warn', text: 'Unavailable' }
+        : content.pending ? { tone: 'warn', text: 'Update waiting' }
+          : content.onDelivered === false ? { tone: 'ok', text: 'Updated' } : null,
+      connection: state.connection?.open ? { tone: 'warn', text: 'Open' } : null,
+      debug: debugOn ? { tone: 'warn', text: 'Debug on' } : null,
+    };
+  }
+
+  // The first page: what this display is, and anything that needs attention.
+  function overview(state, status, go) {
+    const films = state.films ?? { total: 0, inFolder: 0, inApp: 0 };
+    const content = state.content ?? {};
+    const tile = (id, title, line, badge) => el('button', { type: 'button', class: 'tile', onclick: () => go(id) },
+      el('span', { class: 'tile__title' }, title, ...(badge ? [el('span', { class: `badge badge--${badge.tone}` }, badge.text)] : [])),
+      el('span', { class: 'muted' }, line));
+    const restart = state.settings.restartAt === 'off' ? 'No daily restart' : `Restarts daily at ${state.settings.restartAt}`;
+    return el('section', {},
       el('h2', {}, 'This display'),
+      el('div', { class: 'tiles' },
+        tile('films', 'Films', films.total ? `${films.inFolder + films.inApp} of ${films.total} can play` : 'This release has no films', status.films),
+        tile('content', 'Content', content.unavailable ? 'Updates are not available' : content.pending ? `${content.pending.file} is waiting to be applied` : content.onDelivered === false ? 'Showing an update made in the staff portal' : 'Showing the content delivered with the app', status.content),
+        tile('connection', 'Staff connection', state.connection?.open ? 'Open: the staff portal can reach this display' : 'Closed', status.connection),
+        tile('settings', 'Settings', `${restart} · ${state.settings.startAtLogin ? 'starts at sign-in' : 'does not start at sign-in'}`, status.debug),
+      ),
+      el('h2', {}, 'About'),
       el('dl', {},
         el('dt', {}, 'Release'), el('dd', {}, state.app.release),
         el('dt', {}, 'Content'), el('dd', {}, state.app.content),
@@ -114,47 +235,6 @@
         el('dt', {}, 'App'), el('dd', {}, `${state.app.version} · ${state.app.platform} · port ${state.settings.port}`),
         el('dt', {}, 'Made by'), el('dd', {}, 'Tony Yanick, for Western Reserve Historical Society'),
       ),
-
-      filmsSection(state),
-
-      contentSection(state),
-      connectionSection(state),
-
-      el('h2', {}, 'Exhibit'),
-      el('div', { class: 'row' },
-        el('button', { type: 'button', onclick: act('home') }, 'Back to the start'),
-        el('button', { type: 'button', onclick: act('reload') }, 'Reload'),
-        el('button', { type: 'button', onclick: act('recovery') }, 'Recovery panel'),
-      ),
-
-      el('h2', {}, 'Application'),
-      el('div', { class: 'row' },
-        el('button', { type: 'button', onclick: act('restart', 'Restart the exhibit app now?') }, 'Restart app'),
-        el('button', { type: 'button', class: 'danger', onclick: act('exit', 'Close the exhibit and show the desktop? It stays closed until it is started again or the PC restarts.') }, 'Exit to desktop'),
-      ),
-
-      el('h2', {}, 'Debugging'),
-      el('p', { class: 'note' }, 'These turn themselves off when the app next restarts, including the nightly restart.'),
-      toggle('devtools', 'Developer tools', 'Opens Chromium developer tools and allows browser shortcuts (reload, zoom, inspect).'),
-      toggle('menus', 'Menus and window', 'Shows the app in a normal window with its menu bar and a right-click menu.'),
-      toggle('cursor', 'Mouse pointer', 'Shows the pointer, which is hidden on the touchscreen.'),
-
-      el('h2', {}, 'Settings'),
-      el('div', { class: 'toggle' },
-        el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Keeps a display that runs for months from slowing down.')),
-        el('select', {
-          'aria-label': 'Daily restart time',
-          onchange: async (event) => { await api.setSetting('restartAt', event.target.value); },
-        }, ...times.map((time) => el('option', { value: time, ...(time === state.settings.restartAt ? { selected: '' } : {}) }, time === 'off' ? 'Off' : time))),
-      ),
-      el('div', { class: 'toggle' },
-        el('div', {}, el('strong', {}, 'Start at sign-in'), el('p', { class: 'muted' }, 'Opens the exhibit when this computer account signs in.')),
-        el('button', {
-          type: 'button', 'aria-pressed': String(state.settings.startAtLogin),
-          onclick: async () => { const next = await api.setSetting('startAtLogin', !state.settings.startAtLogin); panel({ ...state, ...next, unlocked: true }); },
-        }, state.settings.startAtLogin ? 'On' : 'Off'),
-      ),
-      el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => changePasscode(state) }, 'Change passcode')),
     );
   }
 

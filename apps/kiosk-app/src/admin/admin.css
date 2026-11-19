@@ -61,3 +61,26 @@ button:disabled { opacity: 0.45; }
 .connection .wifi dt { color: var(--muted); }
 .connection .wifi dd { margin: 0; }
 .connection .code--small { font-size: 1.6rem; margin: 0; }
+
+/* Pages: a menu down the side, one page beside it. */
+main:has(> .layout) { padding: 0; overflow: hidden; display: flex; }
+.layout { display: grid; grid-template-columns: 15rem 1fr; flex: 1; min-height: 0; }
+.menu { display: flex; flex-direction: column; gap: 0; border-right: 2px solid var(--rule); overflow-y: auto; }
+.menu button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.3rem; min-height: 72px; padding: 0.6rem 1.25rem; border: 0; border-bottom: 2px solid #2a2a28; text-align: left; font-weight: 600; }
+.menu button[aria-current='page'] { background: var(--ink); color: var(--paper); box-shadow: inset 6px 0 0 var(--accent); }
+.page { overflow-y: auto; padding: 1.25rem 1.5rem 2rem; }
+.page > section > h2:first-child, .page > section > h2:first-of-type { margin-top: 0; }
+.page > section > h2:first-child { font-size: 1.6rem; letter-spacing: -0.02em; text-transform: none; color: var(--ink); margin-bottom: 0.75rem; }
+.page .attract { border-bottom: 0; }
+.badge { display: inline-block; padding: 0.1rem 0.5rem; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border: 2px solid currentColor; }
+.badge--warn { color: var(--warn); }
+.badge--ok { color: var(--muted); }
+.menu button[aria-current='page'] .badge--warn { color: #8a5a00; }
+.menu button[aria-current='page'] .badge--ok { color: #55544f; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin: 0 0 1rem; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; min-height: 110px; padding: 0.9rem 1rem; text-align: left; font-weight: 400; }
+.tile__title { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.15rem; }
+.tile:active .muted { color: inherit; }
+.action { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; padding: 0.75rem 0; border-bottom: 2px solid #2a2a28; }
+.action button { flex: none; }
+.page .attract > .row { position: sticky; bottom: 0; margin: 0 -1.5rem; padding: 0.75rem 1.5rem; background: var(--paper); border-top: 2px solid #2a2a28; }

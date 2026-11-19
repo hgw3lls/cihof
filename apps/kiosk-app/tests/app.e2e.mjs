@@ -139,6 +139,7 @@ try {
   assert.ok(!JSON.stringify(stored).includes('2468'));
   step('Ctrl+Shift+A sets the first passcode, stored hashed');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Attract screen/ }).click();
   await admin.getByRole('radio', { name: /Name wall/ }).click();
   await admin.getByRole('button', { name: 'Save' }).click();
   await admin.getByText('Saved.').waitFor();
@@ -155,6 +156,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).theme, 'light');
   step('choosing light colours in admin saves them and shows them on the display');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Settings/ }).click();
   const debugSwitch = (label) => admin.locator('.toggle', { hasText: label }).getByRole('button');
   await debugSwitch('Mouse pointer').click();
   await wait(1500);
@@ -199,6 +201,7 @@ try {
   const work = mkdtempSync(join(tmpdir(), 'cihof-content-'));
   const exported = join(work, 'export.cihof');
   await electronApp.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, exported);
+  await admin.locator('nav.menu').getByRole('button', { name: /^Content/ }).click();
   await admin.getByRole('button', { name: 'Export current content…' }).click();
   await admin.getByText(/Exported to/).waitFor({ timeout: 60_000 });
   assert.ok(existsSync(exported));
@@ -239,6 +242,7 @@ try {
   step('the delivered content can be shown again, and the update is kept to show again');
 
   // The staff connection: opened from the panel, reached with the code it shows, closed again.
+  await admin.locator('nav.menu').getByRole('button', { name: /^Staff connection/ }).click();
   await admin.getByRole('button', { name: 'Open a staff connection' }).click();
   const code = (await admin.locator('.connection .code').textContent({ timeout: 30_000 }))?.trim() ?? '';
   assert.match(code, /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
@@ -252,6 +256,7 @@ try {
   step('a staff connection opens from the panel, answers only its code, and closes');
 
   const closed = new Promise((done) => electronApp.process().once('exit', done));
+  await admin.locator('nav.menu').getByRole('button', { name: /^Exhibit and app/ }).click();
   await admin.getByRole('button', { name: 'Exit to desktop' }).click({ noWaitAfter: true }).catch(() => {});
   await Promise.race([closed, wait(8000).then(() => { throw new Error('the app did not exit'); })]);
   step('Exit to desktop closes the app');

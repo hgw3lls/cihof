@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, session } from 'electron';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -263,8 +264,9 @@ function openAdmin({ setupAllowed }) {
   admin = new BrowserWindow({
     parent: exhibit ?? undefined,
     modal: true,
-    width: 760,
-    height: 900,
+    // Room for the menu down the side and a page beside it, within the screen.
+    width: Math.min(1080, screen.getPrimaryDisplay().workAreaSize.width - 40),
+    height: Math.min(900, screen.getPrimaryDisplay().workAreaSize.height - 40),
     frame: false,
     resizable: false,
     alwaysOnTop: true,
@@ -551,6 +553,17 @@ function registerAdminHandlers() {
     if (action === 'home') { exhibit?.loadURL(exhibitAddress(origin, settings)); admin?.close(); return true; }
     if (action === 'restart') { restartApp(); return true; }
     if (action === 'exit') { quitting = true; app.quit(); return true; }
+    // Sign out of Windows: back to the sign-in screen, where an administrator
+    // can sign in to install a new version of the app. On an account where the
+    // exhibit is all there is (no Windows desktop), Exit to desktop leaves only
+    // a black screen; this is the way out.
+    if (action === 'signout') {
+      if (process.platform !== 'win32') throw new Error('Signing out is only for a Windows display.');
+      quitting = true;
+      execFile('shutdown.exe', ['/l'], { windowsHide: true }, () => {});
+      setTimeout(() => app.quit(), 1500);
+      return true;
+    }
     throw new Error(`Unknown action: ${action}`);
   }, { needsUnlock: false });
 }

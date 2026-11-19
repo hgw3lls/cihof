@@ -232,6 +232,14 @@ with **Ctrl + Shift + A** on a keyboard. Enter the passcode on the keypad.
 Five wrong tries lock the keypad for a minute, and longer after further
 wrong tries.
 
+The panel opens on **This display**: what is installed, and anything that
+needs attention (films missing, an update waiting, the staff connection open,
+debugging left on). The menu down its left side opens each page: **Attract
+screen**, **Films**, **Content**, **Staff connection**, **Exhibit and app**
+(back to the start, reload, the recovery panel, restart, sign out, exit) and
+**Settings** (daily restart, start at sign-in, the passcode, debugging). A
+label beside a page in the menu says when something there needs attention.
+
 | Section | What it does |
 | --- | --- |
 | **This display** | Which release and content are installed, how many people it holds. Quote these when you report a problem. |
@@ -243,6 +251,7 @@ wrong tries.
 | **Staff connection** | Lets the staff portal fetch what the display shows and send it updates over the network, for as long as you choose, with the code it shows. Closed until opened. See *Staff connection* below. |
 | **Restart app** | Closes and reopens the application. |
 | **Exit to desktop** | Closes the exhibit. It stays closed until someone starts it (Start menu, *CIHOF Exhibit*) or the PC restarts. |
+| **Sign out of Windows** | Closes the exhibit and signs the display account out, to the Windows sign-in screen: the way to reach the administrator account, for example to install a new release. On an account set up to run only the exhibit, **Exit to desktop** leaves a black screen; use this instead. |
 | **Debugging** | Developer tools, menus and window, and mouse pointer. For a developer diagnosing a problem. **They turn themselves off at the next restart**, including the nightly one, so a display is never left in debug mode. |
 | **Daily restart** | The time of the nightly restart, or Off. 04:00 unless changed. |
 | **Start at sign-in** | Whether the exhibit opens when Windows signs in. Leave it On. |
@@ -355,9 +364,13 @@ When content changes, the developer builds a new installer (section 7) and
 hands it over, again never by a public link.
 
 1. Open the admin panel. Note the current **Release** and **Content**.
-2. **Exit to desktop**.
-3. Run the new installer. It replaces the old version.
-4. Start *CIHOF Exhibit* from the Start menu, or restart the PC.
+2. **Sign out of Windows**. The PC goes to its sign-in screen.
+3. Sign in as the administrator, and run the new installer there. It
+   replaces the old version for every account. Do not run it on the display
+   account: the exhibit stays on top of everything, so the installer's own
+   windows and Windows' administrator prompt can open behind it, out of sight.
+4. Sign out, and sign in to the display account again (or restart the PC).
+   The exhibit starts by itself.
 5. Open the admin panel. **Release** and **Content** should show the new
    values, and **Films** should say that all the films are found. If the
    developer handed over new films, copy them into the films folder first.
