@@ -251,6 +251,7 @@ label beside a page in the menu says when something there needs attention.
 | **Staff connection** | Lets the staff portal fetch what the display shows and send it updates over the network, for as long as you choose, with the code it shows. Closed until opened. See *Staff connection* below. |
 | **Restart app** | Closes and reopens the application. |
 | **Exit to desktop** | Closes the exhibit. It stays closed until someone starts it (Start menu, *CIHOF Exhibit*) or the PC restarts. |
+| **Install a new version of the app** | Installs a new version from its installer on a USB stick, with Windows' administrator password; the exhibit closes and opens again by itself (section 4). |
 | **Sign out of Windows** | Closes the exhibit and signs the display account out, to the Windows sign-in screen: the way to reach the administrator account, for example to install a new release. On an account set up to run only the exhibit, **Exit to desktop** leaves a black screen; use this instead. |
 | **Debugging** | Developer tools, menus and window, and mouse pointer. For a developer diagnosing a problem. **They turn themselves off at the next restart**, including the nightly one, so a display is never left in debug mode. |
 | **Daily restart** | The time of the nightly restart, or Off. 04:00 unless changed. |
@@ -362,6 +363,22 @@ turned on in Windows (it does not need to join a network).
 
 When content changes, the developer builds a new installer (section 7) and
 hands it over, again never by a public link.
+
+**From the admin panel** (version 1.0.0 with the menu, and later):
+
+1. Copy the installer to a USB stick and plug it into the display.
+2. Open the admin panel. Note the current **Release** and **Content**.
+3. **Exhibit and app › Install a new version of the app…**, and choose
+   `CIHOF-Exhibit-Setup-<version>.exe` on the stick. The panel says whether
+   it is newer than what the display has.
+4. **Install it**. Windows asks for the administrator's password. Then the
+   exhibit closes, the new version installs, and the exhibit opens again by
+   itself, in about a minute; the screen is dark meanwhile. If the password
+   is refused, nothing changes.
+5. Open the admin panel again and check, as in step 5 below.
+
+**Or from the administrator account**, for an older version without that
+button, or if installing from the panel does not work:
 
 1. Open the admin panel. Note the current **Release** and **Content**.
 2. **Sign out of Windows**. The PC goes to its sign-in screen.

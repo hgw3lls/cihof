@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('cihofAdmin', {
   exportContent: () => ipcRenderer.invoke('admin:content-export'),
   showContentNow: () => ipcRenderer.invoke('admin:content-show-now'),
   cancelUpdate: () => ipcRenderer.invoke('admin:content-cancel'),
+  // A new version of the app: the installer is chosen with the system's own
+  // picker in the main process, and only then started.
+  chooseAppUpdate: () => ipcRenderer.invoke('admin:app-update-choose'),
+  installAppUpdate: () => ipcRenderer.invoke('admin:app-update-install'),
+  cancelAppUpdate: () => ipcRenderer.invoke('admin:app-update-cancel'),
   // The staff connection: open for so many minutes, or close it.
   openConnection: (minutes, ownWifi = false) => ipcRenderer.invoke('admin:connection-open', { minutes, ownWifi: Boolean(ownWifi) }),
   closeConnection: () => ipcRenderer.invoke('admin:connection-close'),

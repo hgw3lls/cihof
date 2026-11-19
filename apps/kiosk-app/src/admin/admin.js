@@ -5,6 +5,10 @@
   const view = document.getElementById('view');
   document.getElementById('close').addEventListener('click', () => api.action('close'));
 
+  // What went wrong, in the app's own words: without the wrapping Electron
+  // adds to an error from the main process.
+  const say = (error) => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');
+
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
@@ -124,6 +128,7 @@
             el('button', { type: 'button', onclick: act('reload') }, 'Reload'),
             el('button', { type: 'button', onclick: act('recovery') }, 'Recovery panel'),
           ),
+          appUpdateSection(state),
           el('h2', {}, 'Application'),
           el('div', { class: 'action' },
             el('div', {}, el('strong', {}, 'Restart app'), el('p', { class: 'muted' }, 'Closes and opens the exhibit again. Visitors see it come back in a few seconds.')),
@@ -190,6 +195,48 @@
       view.querySelector('.page').scrollTop = 0;
     }
     draw();
+  }
+
+  // A new version of the app, from the installer the developer hands over:
+  // chosen here, checked by its name, and installed when staff say so.
+  function appUpdateSection(state) {
+    const section = el('section', { class: 'app-update' });
+    const draw = (chosen = null, message = '', problem = '') => {
+      section.replaceChildren(
+        el('h2', {}, 'New version of the app'),
+        el('p', { class: 'muted' }, `This display has version ${state.app.version}. A new version comes as an installer, CIHOF-Exhibit-Setup-<version>.exe, on a USB stick.`),
+        ...(chosen
+          ? [
+            el('div', { class: 'pending' },
+              el('p', {}, el('strong', {}, chosen.name)),
+              el('p', { class: chosen.kind === 'newer' ? 'muted' : 'note' }, chosen.text),
+              el('p', { class: 'muted' }, 'Windows asks for the administrator\'s password. Then the exhibit closes, the new version installs, and the exhibit opens again by itself: about a minute, with the screen dark meanwhile. Its settings, passcode, films folder and content updates are kept.'),
+              el('div', { class: 'row' },
+                el('button', {
+                  type: 'button', class: 'primary',
+                  onclick: async () => {
+                    try { await api.installAppUpdate(); draw(null, 'Starting the installer. Windows asks for the administrator\'s password next. If you refuse it, nothing changes.'); } catch (error) { draw(chosen, '', say(error)); }
+                  },
+                }, 'Install it'),
+                el('button', { type: 'button', onclick: async () => { await api.cancelAppUpdate(); draw(); } }, 'Cancel'),
+              ),
+            ),
+          ]
+          : [el('div', { class: 'row' }, el('button', {
+            type: 'button',
+            onclick: async () => {
+              try {
+                const result = await api.chooseAppUpdate();
+                draw(result.chosen, '', result.problem ?? '');
+              } catch (error) { draw(null, '', say(error)); }
+            },
+          }, 'Install a new version of the app…'))]),
+        el('p', { class: 'prompt', role: 'status' }, message),
+        ...(problem ? [el('p', { class: 'error', role: 'alert' }, problem)] : []),
+      );
+    };
+    draw();
+    return section;
   }
 
   /** What needs attention, for the menu and the overview: films missing, an update waiting, a connection open, debugging on. */
@@ -274,7 +321,7 @@
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
     const short = (id) => String(id ?? '').replace(/^content-/, '').slice(0, 8);
     const run = async (work, message = '') => {
-      try { draw(await work(), message); } catch (error) { draw(state.content, '', error.message); }
+      try { draw(await work(), message); } catch (error) { draw(state.content, '', say(error)); }
     };
     const draw = (next, message = '', problem = '') => {
       const current = next.content ?? next;
@@ -349,7 +396,7 @@
                 const result = await api.exportContent();
                 draw(result, result.exported ? `Exported to ${result.exported.file}. Open it in the staff portal to make the next update.` : '');
               } catch (error) {
-                draw(state.content, '', error.message);
+                draw(state.content, '', say(error));
               }
             },
           }, 'Export current content…'),
@@ -378,7 +425,7 @@
       clearInterval(timer);
       const choose = el('select', { 'aria-label': 'For how long' }, ...connection.minutes.map((minutes) => el('option', { value: String(minutes), ...(minutes === 30 ? { selected: 'selected' } : {}) }, `${minutes} minutes`)));
       const act = async (work) => {
-        try { draw((await work()).connection); } catch (error) { draw(connection, error.message); }
+        try { draw((await work()).connection); } catch (error) { draw(connection, say(error)); }
       };
       const log = connection.log.length
         ? [el('h3', {}, 'What happened'), el('ul', { class: 'log' }, ...connection.log.slice(0, 8).map((entry) => el('li', {}, `${when(entry.at)} · ${entry.what}`)))]
@@ -501,7 +548,7 @@
                 Object.assign(saved, draft);
                 draw('Saved.');
               } catch (error) {
-                draw(error.message);
+                draw(say(error));
               }
             },
           }, 'Save'),
@@ -532,5 +579,5 @@
     ask('Choose a new passcode (4 to 12 digits)');
   }
 
-  render().catch((error) => { view.textContent = error.message; });
+  render().catch((error) => { view.textContent = say(error); });
 })();

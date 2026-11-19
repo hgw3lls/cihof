@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, session } from 'electron';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,6 +9,7 @@ import { createKioskServer } from './server.mjs';
 import { createContentStore } from './content-store.mjs';
 import { connectionMinutes, createStaffConnection } from './connection.mjs';
 import { filmsState } from './films-folder.mjs';
+import { describeInstall, installerArgs, readInstaller } from './app-update.mjs';
 import { createHotspot } from './hotspot.mjs';
 import { isAdminShortcut, isAllowedNavigation, isBlockedKey } from './policy.mjs';
 import { freezeWatch, heartbeatWatch } from './watch.mjs';
@@ -63,6 +64,8 @@ let staffConnection = null;
 const hotspot = createHotspot();
 /** How to join it while it is on for the staff connection. */
 let hotspotJoin = null;
+/** A new version of the app chosen in the admin panel, waiting for staff to install it. */
+let pendingInstaller = null;
 /** The check-in watch of each exhibit window's page, by its web contents. */
 const heartbeats = new Map();
 
@@ -454,6 +457,36 @@ function registerAdminHandlers() {
     saveSettings(settingsPath, settings);
     return adminState();
   });
+
+  // A new version of the app: its installer chosen with the system's own
+  // picker, then started from here (app-update.mjs). Windows only.
+  handle('admin:app-update-choose', async () => {
+    if (process.platform !== 'win32') throw new Error('Installing a new version from here is only for a Windows display.');
+    const result = await dialog.showOpenDialog(admin ?? exhibit, {
+      title: 'Choose the new version of the app',
+      message: 'Choose the installer: CIHOF-Exhibit-Setup-<version>.exe, from the USB stick the developer gave.',
+      filters: [{ name: 'CIHOF Exhibit installer', extensions: ['exe'] }],
+      properties: ['openFile'],
+    });
+    admin?.focus();
+    if (result.canceled || !result.filePaths[0]) { pendingInstaller = null; return { chosen: null }; }
+    const installer = readInstaller(result.filePaths[0]);
+    if (installer.problem) { pendingInstaller = null; return { chosen: null, problem: installer.problem }; }
+    pendingInstaller = { path: result.filePaths[0], ...installer };
+    return { chosen: { name: installer.name, version: installer.version, ...describeInstall(installer.version, app.getVersion()) } };
+  });
+  handle('admin:app-update-install', () => {
+    if (!pendingInstaller) throw new Error('Choose the installer first.');
+    const { path } = pendingInstaller;
+    pendingInstaller = null;
+    // Started on its own, so it outlives this app, which it closes before
+    // installing and opens again afterwards. The exhibit stays up until then.
+    const child = spawn(path, installerArgs, { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  });
+  handle('admin:app-update-cancel', () => { pendingInstaller = null; return true; });
 
   // A content update from the staff portal, chosen with the system's own
   // picker and checked before anything changes.
