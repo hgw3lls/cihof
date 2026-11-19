@@ -78,7 +78,10 @@ if (args.site) {
   const source = join(stage, 'content-source');
   rmSync(source, { recursive: true, force: true });
   const tracked = execFileSync('git', ['ls-files', '-z', '--', 'data', 'public/media'], { cwd: project, encoding: 'utf8' }).split('\0')
-    .filter((path) => path && !/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(path) && existsSync(join(project, path)));
+    // Never the films, and never a hidden file (a folder's .gitkeep): the
+    // installer leaves hidden files out, and a file listed but not delivered
+    // would stop the display exporting its content.
+    .filter((path) => path && !/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(path) && !path.split('/').some((part) => part.startsWith('.')) && existsSync(join(project, path)));
   for (const path of tracked) {
     mkdirSync(dirname(join(source, path)), { recursive: true });
     cpSync(join(project, path), join(source, path));

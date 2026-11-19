@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { extractEntry, listZip, safeEntryName, writeZip } from './zip.mjs';
 
@@ -78,6 +78,24 @@ export function createContentStore({ dir, deliveredSite, deliveredSource = null 
     const stored = join(blobs, checksum);
     if (existsSync(stored)) return stored;
     return delivered.files.get(checksum) ?? null;
+  };
+
+  /**
+   * Copies into the store every delivered file a version uses. An update
+   * carries only what it changed, so the rest is the delivered content; but a
+   * new version of the app replaces the delivered content, and a version that
+   * still pointed at it would lose those files, on the wall and in its export.
+   */
+  const keepDelivered = async (manifest) => {
+    await mkdir(blobs, { recursive: true });
+    for (const file of [...Object.values(manifest.site), ...Object.values(manifest.source ?? {}), ...Object.values(manifest.films ?? {})]) {
+      const stored = join(blobs, file.sha256);
+      const from = delivered.files.get(file.sha256);
+      if (!from || existsSync(stored)) continue;
+      const temporary = `${stored}.${randomUUID()}.part`;
+      await copyFile(from, temporary);
+      await rename(temporary, stored);
+    }
   };
 
   let serving = null;
@@ -183,6 +201,7 @@ export function createContentStore({ dir, deliveredSite, deliveredSource = null 
       }
 
       const manifest = { ...report.manifest, appliedAt: new Date().toISOString() };
+      await keepDelivered(manifest);
       await mkdir(versions, { recursive: true });
       await writeFile(join(versions, `${manifest.contentVersion}.json`), `${JSON.stringify(manifest, null, 2)}\n`);
       await prepareServing(manifest);
@@ -202,6 +221,7 @@ export function createContentStore({ dir, deliveredSite, deliveredSource = null 
       } else {
         if (!state.history.includes(id)) throw new Error(`There is no version ${id} on this display.`);
         const manifest = readVersion(id);
+        await keepDelivered(manifest);
         await prepareServing(manifest);
         await writeState({ ...state, active: id });
       }
@@ -271,6 +291,9 @@ function deliveredVersion(siteRoot, sourceRoot) {
   let source = {};
   if (sourceRoot && existsSync(join(sourceRoot, 'content.json'))) {
     source = JSON.parse(readFileSync(join(sourceRoot, 'content.json'), 'utf8')).source ?? {};
+    // A hidden file (a folder's .gitkeep) is never content, and an installer
+    // may leave it out although an older app listed it: never ask for one.
+    source = Object.fromEntries(Object.entries(source).filter(([path]) => !path.split('/').some((part) => part.startsWith('.'))));
     for (const [path, file] of Object.entries(source)) files.set(file.sha256, join(sourceRoot, ...path.split('/')));
   }
   const bundle = JSON.parse(readFileSync(join(siteRoot, 'data', 'exhibit.json'), 'utf8'));

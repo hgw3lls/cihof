@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { basename, join, relative, resolve } from 'node:path';
 
 /**
  * Builds the installed exhibit as a desktop app.
@@ -80,6 +80,17 @@ if (!existsSync(join(app, 'node_modules', 'electron', 'dist'))) {
 // 3. Stage and build.
 run(process.execPath, [join(app, 'scripts', 'stage.mjs'), `--site=${join(newest, 'site')}`], { cwd: app });
 run('npx', ['electron-builder', ...builderArgs], { cwd: app });
+// Every source file the app lists as delivered must be in what was built:
+// the display exports them, and one missing stops the export.
+for (const resources of builtResources(join(releases, 'app'))) {
+  const listed = Object.keys(JSON.parse(readFileSync(join(resources, 'content-source', 'content.json'), 'utf8')).source);
+  const missing = listed.filter((path) => !existsSync(join(resources, 'content-source', ...path.split('/'))));
+  if (missing.length) {
+    console.error(`The built app lacks ${missing.length} source file(s) it lists as delivered: ${missing.slice(0, 5).join(', ')}`);
+    process.exit(1);
+  }
+  console.log(`Checked: all ${listed.length} delivered source files are in ${relative(root, resources)}.`);
+}
 // Beside the installer, so whoever installs it has the guide for that release.
 copyFileSync(join(root, 'docs', 'staff-guide.md'), join(releases, 'app', 'STAFF-GUIDE.md'));
 copyFileSync(join(root, 'docs', 'sign-off.md'), join(releases, 'app', 'sign-off.md'));
@@ -104,3 +115,17 @@ console.log(withFilms
 console.log(withFilms
   ? 'KIOSK ONLY: it carries kiosk-only films. Never publish it.\n'
   : 'KIOSK ONLY: it carries the films\' kiosk-only captions and transcripts. Never publish it.\n');
+
+/** The resources folders electron-builder wrote: unpacked Windows, Linux, or inside a Mac app. */
+function builtResources(out) {
+  const found = [];
+  for (const name of existsSync(out) ? readdirSync(out) : []) {
+    const folder = join(out, name);
+    if (existsSync(join(folder, 'resources', 'content-source', 'content.json'))) found.push(join(folder, 'resources'));
+    for (const inner of /^mac/.test(name) && statSync(folder).isDirectory() ? readdirSync(folder) : []) {
+      const resources = join(folder, inner, 'Contents', 'Resources');
+      if (existsSync(join(resources, 'content-source', 'content.json'))) found.push(resources);
+    }
+  }
+  return found;
+}

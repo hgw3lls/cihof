@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -14,14 +14,14 @@ const person = (biography) => ({ id: 'a-2010', name: 'A', portrait: { src: '/med
 const exhibit = (biography, extra = {}) => JSON.stringify({ schemaVersion: 3, target: 'kiosk', preview: false, people: [person(biography)], ...extra });
 
 /** A delivered exhibit, as the app carries it: a release manifest naming each file's checksum, and source data beside it. */
-async function delivered() {
+async function delivered({ portrait = 'portrait-bytes' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cihof-content-'));
   const site = join(root, 'site');
   const files = {
     'index.html': '<!doctype html><title>CIHOF</title>',
     'assets/app.js': 'console.log("exhibit")',
     'data/exhibit.json': exhibit('Delivered words.'),
-    'media/images/a.webp': 'portrait-bytes',
+    'media/images/a.webp': portrait,
   };
   for (const [path, text] of Object.entries(files)) put(join(site, path), text);
   const revision = 'aaaaaaaaaaaaaaaa';
@@ -89,7 +89,9 @@ test('an update made from an export carries only what changed, and is served onc
 
   const serving = fixture.store.serving();
   assert.match(readFileSync(serving.site('data/exhibit.json'), 'utf8'), /Corrected words/);
-  assert.equal(serving.site('media/images/a.webp'), join(fixture.site, 'media/images/a.webp'));
+  // The portrait it left unchanged is the delivered one, kept in the store so a new version of the app cannot take it away.
+  assert.equal(readFileSync(serving.site('media/images/a.webp'), 'utf8'), 'portrait-bytes');
+  assert.equal(serving.site('media/images/a.webp'), join(fixture.root, 'store', 'blobs', sha('portrait-bytes')));
   assert.equal(serving.site('media/images/gone.webp'), null);
 
   // A release of its own, so the exhibit takes it over at its next reset.
@@ -226,7 +228,38 @@ test(`only the newest ${keptVersions} versions are kept, with the files they use
   const state = fixture.store.state();
   assert.equal(state.history.length, keptVersions);
   assert.match(readFileSync(fixture.store.serving().site('data/exhibit.json'), 'utf8'), new RegExp(`Version ${keptVersions + 1}`));
-  // Two files a version (exhibit data and source) for each kept version, and nothing for the ones let go.
-  assert.equal(readdirSync(join(fixture.root, 'store', 'blobs')).length, keptVersions * 2);
+  // Two files a version (exhibit data and source) for each kept version, the delivered portrait they share, and nothing for the ones let go.
+  assert.equal(readdirSync(join(fixture.root, 'store', 'blobs')).length, keptVersions * 2 + 1);
   assert.equal(existsSync(join(fixture.root, 'store', 'versions')), true);
+});
+
+test('an update keeps every file it uses, so a new version of the app does not lose them', async () => {
+  const fixture = await delivered();
+  const zip = join(fixture.root, 'export.zip');
+  await fixture.store.exportCurrent(zip);
+  const { manifest: base } = await exported(zip);
+  const made = await update(fixture, { base });
+  await fixture.store.apply(join(fixture.root, 'update.zip'));
+
+  // A new version of the app is installed: its delivered content differs, and
+  // the files the update left unchanged from the old delivery are gone with it.
+  rmSync(fixture.site, { recursive: true, force: true });
+  rmSync(fixture.source, { recursive: true, force: true });
+  const newer = await delivered({ portrait: 'a newer portrait' });
+  const store = createContentStore({ dir: join(fixture.root, 'store'), deliveredSite: newer.site, deliveredSource: newer.source });
+  assert.equal(store.state().active, made.manifest.contentVersion);
+  assert.equal(readFileSync(store.serving().site('media/images/a.webp'), 'utf8'), 'portrait-bytes');
+  const again = await store.exportCurrent(join(fixture.root, 'export-after.zip'));
+  assert.equal(again.contentVersion, made.manifest.contentVersion);
+});
+
+test('a hidden file listed as delivered but not installed does not stop the export', async () => {
+  const fixture = await delivered();
+  // As an older app listed it: a .gitkeep in the source list, which the installer left out.
+  const list = JSON.parse(readFileSync(join(fixture.source, 'content.json'), 'utf8'));
+  list.source['public/media/videos/.gitkeep'] = { sha256: sha('\n'), bytes: 1 };
+  writeFileSync(join(fixture.source, 'content.json'), JSON.stringify(list));
+  const store = createContentStore({ dir: join(fixture.root, 'store2'), deliveredSite: fixture.site, deliveredSource: fixture.source });
+  const exportedVersion = await store.exportCurrent(join(fixture.root, 'export-hidden.zip'));
+  assert.equal(exportedVersion.contentVersion, fixture.store.state().delivered.contentVersion);
 });
