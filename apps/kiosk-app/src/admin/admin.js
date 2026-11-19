@@ -289,6 +289,7 @@
   function filmsSection(state) {
     const films = state.films ?? { total: 0, inFolder: 0, inApp: 0, missing: [], folder: null, folderFound: false };
     const section = el('section', { 'aria-labelledby': 'filmsTitle' });
+    const playback = filmPlayback(state);
     const draw = (current) => {
       const playable = current.inFolder + current.inApp;
       let summary;
@@ -307,10 +308,47 @@
           el('button', { type: 'button', onclick: async () => draw((await api.chooseVideos()).films) }, current.folder ? 'Choose another folder…' : 'Choose the films folder…'),
           ...(current.folder ? [el('button', { type: 'button', onclick: async () => draw((await api.clearVideos()).films) }, 'Stop using the folder')] : []),
         ),
+        playback,
       );
     };
     draw(films);
     return section;
+  }
+
+  // How films play: the reviewed captions and transcript offered or not, and
+  // how loud. Visitors have no volume control; this is the only one. Each
+  // change is saved at once, and the exhibit reopens on its attract screen.
+  function filmPlayback(state) {
+    const box = el('div', { class: 'playback' });
+    const draw = (settings, message = '') => {
+      const save = async (name, value) => {
+        try { draw((await api.setSetting(name, value)).settings, 'Saved. The exhibit has reopened with it.'); } catch (error) { draw(settings, say(error)); }
+      };
+      const onOff = (key, label, help) => el('div', { class: 'toggle' },
+        el('div', {}, el('strong', {}, label), el('p', { class: 'muted' }, help)),
+        el('button', { type: 'button', 'aria-pressed': String(settings[key]), onclick: () => save(key, !settings[key]) }, settings[key] ? 'On' : 'Off'),
+      );
+      box.replaceChildren(
+        el('h2', {}, 'How films play'),
+        onOff('captions', 'Captions', 'The reviewed captions, and the Captions button under each film. Off: films play without them, and the button is gone.'),
+        onOff('transcripts', 'Transcripts', 'The reviewed transcript, and the Transcript button under each film. Off: the button and the transcript are gone.'),
+        ...(!settings.captions || !settings.transcripts
+          ? [el('p', { class: 'note' }, 'Captions and transcripts are how a visitor who cannot hear a film follows it. With them off, those visitors get no words from the films.')]
+          : []),
+        el('div', { class: 'toggle' },
+          el('div', {}, el('strong', {}, 'Volume'), el('p', { class: 'muted' }, 'How loud every film plays. Visitors cannot change it.')),
+          el('div', { class: 'segments', role: 'radiogroup', 'aria-label': 'Film volume' },
+            ...[10, 25, 50, 75, 100].map((percent) => el('button', {
+              type: 'button', role: 'radio', 'aria-checked': String(settings.filmVolume === percent),
+              onclick: () => save('filmVolume', percent),
+            }, `${percent}%`)),
+          ),
+        ),
+        el('p', { class: 'prompt', role: 'status' }, message),
+      );
+    };
+    draw(state.settings);
+    return box;
   }
 
   // The display's content: as delivered, or an update made with the staff

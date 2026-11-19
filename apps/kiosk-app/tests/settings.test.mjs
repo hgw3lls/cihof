@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { attemptPasscode, attractProblem, attractSettings, defaults, exhibitAddress, hashPasscode, loadSettings, passcodeMatches, passcodeProblem, saveSettings } from '../src/settings.mjs';
+import { attemptPasscode, attractProblem, attractSettings, defaults, exhibitAddress, filmProblem, filmSettings, hashPasscode, loadSettings, passcodeMatches, passcodeProblem, saveSettings } from '../src/settings.mjs';
 
 /**
  * The display's settings and the admin passcode. The passcode is the only
@@ -97,6 +97,19 @@ test('only the listed values can be saved, and the spotlight never moves faster 
 test('the exhibit is opened with the saved attract settings on its address', () => {
   const address = new URL(exhibitAddress('http://127.0.0.1:8080', { attractMode: 'names', attractRotate: true, spotlightSeconds: 10, motion: false, theme: 'light' }));
   assert.equal(address.origin, 'http://127.0.0.1:8080');
-  assert.deepEqual(Object.fromEntries(address.searchParams), { attract: 'names', attractRotate: '1', spotlight: '10', motion: '0', theme: 'light' });
+  assert.deepEqual(Object.fromEntries(address.searchParams), { attract: 'names', attractRotate: '1', spotlight: '10', motion: '0', theme: 'light', captions: '1', transcripts: '1', volume: '100' });
   assert.equal(new URL(exhibitAddress('http://127.0.0.1:8080', {}, { recovery: '1' })).searchParams.get('recovery'), '1');
+});
+
+test('how films play: captions and transcripts on and full volume unless chosen, and only the choices offered', () => {
+  assert.deepEqual(filmSettings({}), { captions: true, transcripts: true, filmVolume: 100 });
+  assert.deepEqual(filmSettings({ captions: false, transcripts: false, filmVolume: 25 }), { captions: false, transcripts: false, filmVolume: 25 });
+  assert.deepEqual(filmSettings({ captions: 'no', transcripts: 0, filmVolume: 0 }), { captions: true, transcripts: true, filmVolume: 100 });
+  assert.equal(filmProblem('captions', false), null);
+  assert.match(filmProblem('filmVolume', 0), /Choose 10, 25, 50, 75, 100 percent/);
+  assert.match(filmProblem('transcripts', 'off'), /On or off/);
+  const address = new URL(exhibitAddress('http://127.0.0.1:8080', { ...defaults, captions: false, transcripts: true, filmVolume: 50 }));
+  assert.equal(address.searchParams.get('captions'), '0');
+  assert.equal(address.searchParams.get('transcripts'), '1');
+  assert.equal(address.searchParams.get('volume'), '50');
 });

@@ -156,6 +156,17 @@ try {
   assert.equal(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).theme, 'light');
   step('choosing light colours in admin saves them and shows them on the display');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Films/ }).click();
+  await admin.locator('.playback .toggle', { hasText: 'Captions' }).getByRole('button').click();
+  await admin.getByRole('radio', { name: '50%' }).click();
+  await admin.getByRole('radio', { name: '50%', checked: true }).waitFor();
+  await exhibit.waitForFunction(() => new URL(location.href).searchParams.get('volume') === '50', null, { timeout: 10_000 });
+  assert.equal(new URL(exhibit.url()).searchParams.get('captions'), '0');
+  assert.equal(new URL(exhibit.url()).searchParams.get('transcripts'), '1');
+  const filmSaved = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'));
+  assert.deepEqual([filmSaved.captions, filmSaved.transcripts, filmSaved.filmVolume], [false, true, 50]);
+  step('captions off and the film volume chosen in admin are saved and given to the exhibit');
+
   await admin.locator('nav.menu').getByRole('button', { name: /^Settings/ }).click();
   const debugSwitch = (label) => admin.locator('.toggle', { hasText: label }).getByRole('button');
   await debugSwitch('Mouse pointer').click();

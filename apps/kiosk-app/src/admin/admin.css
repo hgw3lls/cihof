@@ -87,3 +87,6 @@ main:has(> .layout) { padding: 0; overflow: hidden; display: flex; }
 .app-update { margin-bottom: 0.5rem; }
 .app-update .pending { margin: 0.75rem 0; padding: 0.75rem; border: 2px solid var(--accent); }
 .app-update .prompt { text-align: left; }
+.playback { margin-top: 1.5rem; padding-top: 0.5rem; border-top: 2px solid #2a2a28; }
+.playback .prompt { text-align: left; }
+.playback .segments button { min-width: 4rem; padding: 0 0.6rem; }

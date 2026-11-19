@@ -13,7 +13,7 @@ import { describeInstall, installerArgs, readInstaller } from './app-update.mjs'
 import { createHotspot } from './hotspot.mjs';
 import { isAdminShortcut, isAllowedNavigation, isBlockedKey } from './policy.mjs';
 import { freezeWatch, heartbeatWatch } from './watch.mjs';
-import { attemptPasscode, attractProblem, attractSettings, exhibitAddress, hashPasscode, loadSettings, passcodeProblem, saveSettings, themeGround } from './settings.mjs';
+import { attemptPasscode, attractProblem, attractSettings, exhibitAddress, filmProblem, filmSettings, hashPasscode, loadSettings, passcodeProblem, saveSettings, themeGround } from './settings.mjs';
 
 /**
  * The installed exhibit as an application of its own.
@@ -311,7 +311,7 @@ function adminState() {
     unlocked: adminUnlocked,
     lockedForMs: Math.max(settings.lockout.until - Date.now(), 0),
     debug: { ...debug },
-    settings: { restartAt: settings.restartAt, startAtLogin: settings.startAtLogin, port: settings.port, ...attractSettings(settings) },
+    settings: { restartAt: settings.restartAt, startAtLogin: settings.startAtLogin, port: settings.port, ...attractSettings(settings), ...filmSettings(settings) },
     app: { version: app.getVersion(), platform: process.platform, ...releaseInfo() },
     films: filmsState(siteRoot, settings.videosFolder),
     content: content ? { ...content.state(), pending: pendingUpdate?.report ?? null } : { unavailable: true },
@@ -411,6 +411,13 @@ function registerAdminHandlers() {
       if (problem) throw new Error(problem);
       settings = { ...settings, [name]: value };
       exhibit?.setBackgroundColor(themeGround[attractSettings(settings).theme]);
+      exhibit?.loadURL(exhibitAddress(origin, settings));
+    } else if (['captions', 'transcripts', 'filmVolume'].includes(name)) {
+      // Read by the exhibit as it loads, like the attract settings: it is
+      // reopened at once, on its attract screen.
+      const problem = filmProblem(name, value);
+      if (problem) throw new Error(problem);
+      settings = { ...settings, [name]: value };
       exhibit?.loadURL(exhibitAddress(origin, settings));
     } else {
       throw new Error(`Unknown setting: ${name}`);

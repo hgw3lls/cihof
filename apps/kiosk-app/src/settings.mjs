@@ -31,6 +31,12 @@ export const defaults = Object.freeze({
   motion: true,
   /** Dark, as designed, or light for a bright room. */
   theme: 'dark',
+  /** The reviewed captions offered with each film. */
+  captions: true,
+  /** The reviewed transcript offered with each film. */
+  transcripts: true,
+  /** How loud films play, in percent. Visitors have no control of their own. */
+  filmVolume: 100,
   /** The folder the films are played from, when the release does not carry them; null for none. */
   videosFolder: null,
 });
@@ -67,15 +73,38 @@ export function attractProblem(name, value) {
   return `Unknown setting: ${name}`;
 }
 
-/** The exhibit's address with the attract settings on it, which the page reads. */
+/** Film volumes staff may choose, in percent. Never silent: a film always has its sound. */
+export const volumeChoices = Object.freeze([10, 25, 50, 75, 100]);
+
+/** How films play, as it may be stored, each checked; anything else falls back to its default. */
+export function filmSettings(settings) {
+  return {
+    captions: typeof settings?.captions === 'boolean' ? settings.captions : defaults.captions,
+    transcripts: typeof settings?.transcripts === 'boolean' ? settings.transcripts : defaults.transcripts,
+    filmVolume: volumeChoices.includes(settings?.filmVolume) ? settings.filmVolume : defaults.filmVolume,
+  };
+}
+
+/** Why a film setting cannot be saved, or null. */
+export function filmProblem(name, value) {
+  if (name === 'captions' || name === 'transcripts') return typeof value === 'boolean' ? null : 'On or off.';
+  if (name === 'filmVolume') return volumeChoices.includes(value) ? null : `Choose ${volumeChoices.join(', ')} percent.`;
+  return `Unknown setting: ${name}`;
+}
+
+/** The exhibit's address with the attract and film settings on it, which the page reads. */
 export function exhibitAddress(origin, settings, extra = {}) {
   const attract = attractSettings(settings);
+  const film = filmSettings(settings);
   const params = new URLSearchParams({
     attract: attract.attractMode,
     attractRotate: attract.attractRotate ? '1' : '0',
     spotlight: String(attract.spotlightSeconds),
     motion: attract.motion ? '1' : '0',
     theme: attract.theme,
+    captions: film.captions ? '1' : '0',
+    transcripts: film.transcripts ? '1' : '0',
+    volume: String(film.filmVolume),
     ...extra,
   });
   return `${origin}/?${params}`;
@@ -85,7 +114,7 @@ export function loadSettings(path) {
   try {
     const stored = JSON.parse(readFileSync(path, 'utf8'));
     return {
-      ...defaults, ...stored, lockout: { ...defaults.lockout, ...(stored.lockout ?? {}) }, ...attractSettings(stored),
+      ...defaults, ...stored, lockout: { ...defaults.lockout, ...(stored.lockout ?? {}) }, ...attractSettings(stored), ...filmSettings(stored),
       videosFolder: typeof stored.videosFolder === 'string' && stored.videosFolder ? stored.videosFolder : null,
     };
   } catch {

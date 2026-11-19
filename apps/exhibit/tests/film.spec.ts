@@ -68,8 +68,8 @@ async function withFixtureFilm(page: Page, failures: { video?: boolean; transcri
     : route.fulfill({ path: `${fixtureRoot}/chronology-test.transcript.txt`, contentType: 'text/plain' }));
 }
 
-async function openFilm(page: Page) {
-  await begin(page);
+async function openFilm(page: Page, address = '.') {
+  await begin(page, address);
   await openStory(page, 'Alex Machaskee');
   await page.locator('dialog.record').getByRole('button', { name: 'Watch the film' }).click();
   await expect(page.locator('.film')).toBeVisible();
@@ -301,4 +301,35 @@ test('the transcript opens in a drawer over the screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Transcript', exact: true }).click();
   await expect(drawer).toHaveAttribute('data-open', 'true');
   await expect(page.getByRole('button', { name: 'Hide transcript' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the display can turn captions and transcripts off and set the volume; visitors get no control of either', async ({ page }) => {
+  const transcriptAsked: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('transcript.txt')) transcriptAsked.push(request.url()); });
+  await withFixtureFilm(page);
+  await openFilm(page, './?captions=0&transcripts=0&volume=25');
+
+  const state = await page.evaluate(async () => {
+    const video = document.querySelector('video')!;
+    await video.play();
+    await new Promise((r) => setTimeout(r, 500));
+    return { played: video.currentTime > 0, tracks: video.textTracks.length, volume: video.volume };
+  });
+  expect(state.played, 'the film still plays').toBe(true);
+  expect(state.tracks, 'no captions track at all').toBe(0);
+  expect(state.volume).toBe(0.25);
+  const controls = page.locator('.film__controls');
+  await expect(controls.getByRole('button', { name: /Captions/ })).toHaveCount(0);
+  await expect(controls.getByRole('button', { name: /Transcript/ })).toHaveCount(0);
+  await expect(page.locator('.film__transcript')).toHaveCount(0);
+  await expect(page.locator('.film input[type=range], .film [aria-label*="olume" i]')).toHaveCount(0);
+  expect(transcriptAsked, 'the transcript is not even fetched').toEqual([]);
+});
+
+test('with only captions off, the transcript is still offered', async ({ page }) => {
+  await withFixtureFilm(page);
+  await openFilm(page, './?captions=0');
+  await expect(page.locator('.film__controls').getByRole('button', { name: /Captions/ })).toHaveCount(0);
+  await expect(page.locator('.film__controls').getByRole('button', { name: 'Transcript' })).toBeVisible();
+  expect(await page.evaluate(() => document.querySelector('video')!.volume)).toBe(1);
 });
