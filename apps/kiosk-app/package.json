@@ -1,7 +1,7 @@
 {
   "name": "@cihof/kiosk-app",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "The installed exhibit as a locked-down desktop app. Not a workspace: its Electron download happens only when packaging.",
   "scripts": {
