@@ -167,7 +167,33 @@ try {
   assert.deepEqual([filmSaved.captions, filmSaved.transcripts, filmSaved.filmVolume], [false, true, 50]);
   step('captions off and the film volume chosen in admin are saved and given to the exhibit');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Shutdown schedule/ }).click();
+  await admin.getByText('No shutdown is scheduled.').waitFor();
+  await admin.getByRole('button', { name: 'Add a shutdown' }).click();
+  await admin.getByLabel('Shutdown time: hour').selectOption('17');
+  await admin.getByLabel('Shutdown time: minutes').selectOption('35');
+  await admin.getByRole('radio', { name: 'Days of the week' }).click();
+  await admin.getByRole('group', { name: 'Days of the week' }).getByRole('button', { name: 'Fri' }).click();
+  await admin.getByRole('button', { name: 'Save this shutdown' }).click();
+  await admin.getByText('Every Monday, Tuesday, Wednesday and Thursday at 17:35').waitFor();
+  await admin.getByRole('button', { name: 'Add a shutdown' }).click();
+  await admin.getByRole('radio', { name: 'Dates in the year' }).click();
+  await admin.getByLabel('Month').selectOption('12');
+  await admin.getByLabel('Day', { exact: true }).selectOption('24');
+  await admin.getByRole('button', { name: 'Add this date' }).click();
+  await admin.getByRole('button', { name: 'Save this shutdown' }).click();
+  await admin.getByText('24 December every year, at 18:00').waitFor();
+  await admin.getByText(/^Next shutdown: /).waitFor();
+  if (process.env.CIHOF_SCREENSHOTS) await admin.screenshot({ path: join(process.env.CIHOF_SCREENSHOTS, 'shutdown-schedule.png') });
+  const scheduled = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).shutdowns;
+  assert.deepEqual(scheduled, [{ time: '17:35', repeat: 'weekly', days: [1, 2, 3, 4] }, { time: '18:00', repeat: 'dates', dates: ['12-24'] }]);
+  step('shutdowns are scheduled at any time, on days of the week and dates in the year, and saved');
+
   await admin.locator('nav.menu').getByRole('button', { name: /^Settings/ }).click();
+  await admin.getByLabel('Daily restart: hour').selectOption('13');
+  await admin.getByLabel('Daily restart: minutes').selectOption('25');
+  await admin.waitForFunction(() => window.cihofAdmin.state().then((s) => s.settings.restartAt === '13:25'), null, { timeout: 5000 });
+  step('the daily restart can be set to any time of day');
   const debugSwitch = (label) => admin.locator('.toggle', { hasText: label }).getByRole('button');
   await debugSwitch('Mouse pointer').click();
   await wait(1500);

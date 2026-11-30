@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { loadSchedule } from './schedule.mjs';
 
 /**
  * The display's own settings, kept in a file beside the app's other data.
@@ -13,8 +14,10 @@ import { dirname } from 'node:path';
 export const defaults = Object.freeze({
   /** Local port for the exhibit. Fixed, because the offline store belongs to it. */
   port: 8080,
-  /** Daily restart, local time, or "off". */
+  /** Daily restart of the app, local time (HH:MM, any minute), or "off". */
   restartAt: '04:00',
+  /** When the PC shuts itself down, before the power goes off (schedule.mjs). None until staff set them. */
+  shutdowns: [],
   /** Start when this account signs in (Windows and macOS). */
   startAtLogin: true,
   /** scrypt hash of the admin passcode; null until staff set one. */
@@ -115,6 +118,7 @@ export function loadSettings(path) {
     const stored = JSON.parse(readFileSync(path, 'utf8'));
     return {
       ...defaults, ...stored, lockout: { ...defaults.lockout, ...(stored.lockout ?? {}) }, ...attractSettings(stored), ...filmSettings(stored),
+      shutdowns: loadSchedule(stored.shutdowns),
       videosFolder: typeof stored.videosFolder === 'string' && stored.videosFolder ? stored.videosFolder : null,
     };
   } catch {

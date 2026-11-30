@@ -13,6 +13,7 @@ import { describeInstall, installerArgs, readInstaller } from './app-update.mjs'
 import { createHotspot } from './hotspot.mjs';
 import { isAdminShortcut, isAllowedNavigation, isBlockedKey } from './policy.mjs';
 import { freezeWatch, heartbeatWatch } from './watch.mjs';
+import { cameDue, describeRule, describeWhen, isPast, nextShutdown, scheduleProblem, cleanRule } from './schedule.mjs';
 import { attemptPasscode, attractProblem, attractSettings, exhibitAddress, filmProblem, filmSettings, hashPasscode, loadSettings, passcodeProblem, saveSettings, themeGround } from './settings.mjs';
 
 /**
@@ -53,6 +54,9 @@ let adminSetupAllowed = false;
 let quitting = false;
 let origin = '';
 let restartTimer = null;
+let shutdownWatch = null;
+/** When the app started: a PC that has only just come on is never shut down again at once. */
+const startedAt = Date.now();
 let previewTimer = null;
 /** The display's content: as delivered, and the updates since (content-store.mjs). */
 let content = null;
@@ -127,6 +131,7 @@ async function start() {
   applyStartAtLogin();
   applyMenu();
   scheduleRestart();
+  watchShutdowns();
 
   ipcMain.on('exhibit:alive', (event) => heartbeats.get(event.sender.id)?.beat());
   ipcMain.on('exhibit:admin-gesture', (event) => {
@@ -256,6 +261,50 @@ function restartApp() {
   app.exit(0);
 }
 
+/**
+ * Scheduled shutdowns (schedule.mjs). Checked every 15 seconds against the
+ * clock, rather than one long timer, so a change of clock (summer time) or a
+ * shutdown months away is always right. Not in the first two minutes after
+ * the app starts: a PC whose power came back at a shutdown time would
+ * otherwise go straight off again.
+ */
+function watchShutdowns() {
+  if (shutdownWatch) clearInterval(shutdownWatch);
+  let checked = new Date();
+  shutdownWatch = setInterval(() => {
+    const now = new Date();
+    const due = cameDue(settings.shutdowns, checked, now);
+    checked = now;
+    if (due && now.getTime() - startedAt > 2 * 60_000) shutDownPc('scheduled');
+  }, 15_000);
+}
+
+/**
+ * Shuts the PC down properly: the exhibit closes, then Windows shuts down.
+ * Outside an installed Windows app (development, tests) it only says so.
+ */
+function shutDownPc(why) {
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.CIHOF_NO_SHUTDOWN) {
+    console.log(`[cihof] would shut the PC down now (${why})`);
+    return false;
+  }
+  quitting = true;
+  // /s shut down, /f close anything still open rather than wait on it, /t 0 now.
+  execFile('shutdown.exe', ['/s', '/f', '/t', '0'], { windowsHide: true }, () => {});
+  setTimeout(() => app.quit(), 1500);
+  return true;
+}
+
+/** The schedule for the admin panel: each shutdown in words, and the next one. */
+function shutdownState() {
+  const next = nextShutdown(settings.shutdowns);
+  return {
+    rules: settings.shutdowns.map((rule) => ({ ...rule, text: describeRule(rule), past: isPast(rule) })),
+    next: next ? describeWhen(next) : null,
+    supported: process.platform === 'win32',
+  };
+}
+
 // ------------------------------------------------------------------- admin
 
 function openAdmin({ setupAllowed }) {
@@ -314,6 +363,7 @@ function adminState() {
     settings: { restartAt: settings.restartAt, startAtLogin: settings.startAtLogin, port: settings.port, ...attractSettings(settings), ...filmSettings(settings) },
     app: { version: app.getVersion(), platform: process.platform, ...releaseInfo() },
     films: filmsState(siteRoot, settings.videosFolder),
+    shutdowns: shutdownState(),
     content: content ? { ...content.state(), pending: pendingUpdate?.report ?? null } : { unavailable: true },
     connection: {
       ...(staffConnection ? staffConnection.state() : { open: false, log: [] }),
@@ -400,6 +450,10 @@ function registerAdminHandlers() {
       msUntil(String(value)); // throws on a bad time
       settings = { ...settings, restartAt: String(value) };
       scheduleRestart();
+    } else if (name === 'shutdowns') {
+      const problem = scheduleProblem(value);
+      if (problem) throw new Error(problem);
+      settings = { ...settings, shutdowns: value.map(cleanRule) };
     } else if (name === 'startAtLogin') {
       settings = { ...settings, startAtLogin: Boolean(value) };
       applyStartAtLogin();
@@ -593,6 +647,13 @@ function registerAdminHandlers() {
     if (action === 'home') { exhibit?.loadURL(exhibitAddress(origin, settings)); admin?.close(); return true; }
     if (action === 'restart') { restartApp(); return true; }
     if (action === 'exit') { quitting = true; app.quit(); return true; }
+    // Shut the PC down now, as a scheduled shutdown does: also how staff
+    // check that the PC comes back by itself when the power does.
+    if (action === 'shutdown') {
+      if (process.platform !== 'win32') throw new Error('Shutting down is only for a Windows display.');
+      shutDownPc('from the admin panel');
+      return true;
+    }
     // Sign out of Windows: back to the sign-in screen, where an administrator
     // can sign in to install a new version of the app. On an account where the
     // exhibit is all there is (no Windows desktop), Exit to desktop leaves only

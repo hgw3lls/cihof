@@ -90,3 +90,18 @@ main:has(> .layout) { padding: 0; overflow: hidden; display: flex; }
 .playback { margin-top: 1.5rem; padding-top: 0.5rem; border-top: 2px solid #2a2a28; }
 .playback .prompt { text-align: left; }
 .playback .segments button { min-width: 4rem; padding: 0 0.6rem; }
+
+/* Shutdown schedule: shutdowns kept, and one being added. */
+.time { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 700; }
+.time select { min-width: 4.5rem; }
+.shutdowns .pending { margin: 0.75rem 0; padding: 0.75rem; border: 2px solid var(--accent); }
+.shutdowns .versions { list-style: none; padding: 0; }
+.shutdowns .version { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--tap); border-bottom: 2px solid #2a2a28; }
+.shutdowns .segments { flex-wrap: wrap; margin: 0.4rem 0 0.75rem; }
+.shutdowns .segments button { padding: 0 0.8rem; }
+.shutdowns .prompt { text-align: left; }
+.chips { display: grid; grid-template-columns: repeat(7, minmax(3.5rem, 1fr)); gap: 0.4rem; margin: 0.5rem 0; }
+.chips button { padding: 0 0.4rem; }
+.chips button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dates { list-style: none; padding: 0; }
+.dates li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; border-bottom: 2px solid #2a2a28; }

@@ -109,9 +109,6 @@
         onclick: async () => refresh(await api.setDebug({ [key]: !state.debug[key] })),
       }, state.debug[key] ? 'On' : 'Off'),
     );
-    const times = ['off', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00'];
-    if (!times.includes(state.settings.restartAt)) times.push(state.settings.restartAt);
-
     const status = displayStatus(state);
     const pages = [
       { id: 'overview', label: 'This display', draw: () => overview(state, status, go) },
@@ -119,6 +116,7 @@
       { id: 'films', label: 'Films', badge: status.films, draw: () => filmsSection(state) },
       { id: 'content', label: 'Content', badge: status.content, draw: () => contentSection(state) },
       { id: 'connection', label: 'Staff connection', badge: status.connection, draw: () => connectionSection(state) },
+      { id: 'shutdowns', label: 'Shutdown schedule', badge: status.shutdowns, draw: () => shutdownSection(state) },
       {
         id: 'app', label: 'Exhibit and app', draw: () => el('section', {},
           el('h2', {}, 'Exhibit'),
@@ -139,6 +137,10 @@
             el('button', { type: 'button', class: 'danger', onclick: act('signout', 'Close the exhibit and sign out of Windows? The PC goes to its sign-in screen, where an administrator can sign in, for example to install a new version of the app. The exhibit comes back when the display account signs in again, or the PC restarts.') }, 'Sign out of Windows'),
           ),
           el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Shut down the PC'), el('p', { class: 'muted' }, 'Closes the exhibit and turns this PC off properly, as a scheduled shutdown does. Also how to check that the PC starts again by itself when the power comes back.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('shutdown', 'Close the exhibit and shut this PC down now? It stays off until it is switched on again, or its power is switched off and on at the breakers (if it is set up to start when power returns).') }, 'Shut down'),
+          ),
+          el('div', { class: 'action' },
             el('div', {}, el('strong', {}, 'Exit to desktop'), el('p', { class: 'muted' }, 'Closes the exhibit and shows the Windows desktop. On an account set up to run only the exhibit there is no desktop, and the screen stays black: sign out instead.')),
             el('button', { type: 'button', class: 'danger', onclick: act('exit', 'Close the exhibit and show the desktop? It stays closed until it is started again or the PC restarts.') }, 'Exit to desktop'),
           ),
@@ -148,11 +150,8 @@
         id: 'settings', label: 'Settings', badge: status.debug, draw: () => el('section', {},
           el('h2', {}, 'Settings'),
           el('div', { class: 'toggle' },
-            el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Keeps a display that runs for months from slowing down.')),
-            el('select', {
-              'aria-label': 'Daily restart time',
-              onchange: async (event) => { await api.setSetting('restartAt', event.target.value); },
-            }, ...times.map((time) => el('option', { value: time, ...(time === state.settings.restartAt ? { selected: '' } : {}) }, time === 'off' ? 'Off' : time))),
+            el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Restarts the exhibit app once a day, which keeps a display that runs for months from slowing down. Any time of day, or Off. To turn the PC off, use the Shutdown schedule.')),
+            restartPicker(state, refresh),
           ),
           el('div', { class: 'toggle' },
             el('div', {}, el('strong', {}, 'Start at sign-in'), el('p', { class: 'muted' }, 'Opens the exhibit when this computer account signs in.')),
@@ -255,6 +254,7 @@
           : content.onDelivered === false ? { tone: 'ok', text: 'Updated' } : null,
       connection: state.connection?.open ? { tone: 'warn', text: 'Open' } : null,
       debug: debugOn ? { tone: 'warn', text: 'Debug on' } : null,
+      shutdowns: state.shutdowns?.rules?.some((rule) => !rule.past) ? { tone: 'ok', text: 'Set' } : null,
     };
   }
 
@@ -266,12 +266,14 @@
       el('span', { class: 'tile__title' }, title, ...(badge ? [el('span', { class: `badge badge--${badge.tone}` }, badge.text)] : [])),
       el('span', { class: 'muted' }, line));
     const restart = state.settings.restartAt === 'off' ? 'No daily restart' : `Restarts daily at ${state.settings.restartAt}`;
+    const nextShutdown = state.shutdowns?.next ? `Next: ${state.shutdowns.next}` : 'No shutdowns scheduled';
     return el('section', {},
       el('h2', {}, 'This display'),
       el('div', { class: 'tiles' },
         tile('films', 'Films', films.total ? `${films.inFolder + films.inApp} of ${films.total} can play` : 'This release has no films', status.films),
         tile('content', 'Content', content.unavailable ? 'Updates are not available' : content.pending ? `${content.pending.file} is waiting to be applied` : content.onDelivered === false ? 'Showing an update made in the staff portal' : 'Showing the content delivered with the app', status.content),
         tile('connection', 'Staff connection', state.connection?.open ? 'Open: the staff portal can reach this display' : 'Closed', status.connection),
+        tile('shutdowns', 'Shutdown schedule', nextShutdown, status.shutdowns),
         tile('settings', 'Settings', `${restart} · ${state.settings.startAtLogin ? 'starts at sign-in' : 'does not start at sign-in'}`, status.debug),
       ),
       el('h2', {}, 'About'),
@@ -592,6 +594,127 @@
           }, 'Save'),
         ),
         el('p', { class: 'prompt', role: 'status' }, message),
+      );
+    };
+    draw();
+    return section;
+  }
+
+  // Hours and minutes as two lists, for a touchscreen with no keyboard.
+  const pad = (n) => String(n).padStart(2, '0');
+  const hourChoices = Array.from({ length: 24 }, (_, h) => pad(h));
+  const minuteChoices = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+  function timePicker(value, onchange, label) {
+    const [hour, minute] = value.split(':');
+    const minutes = minuteChoices.includes(minute) ? minuteChoices : [...minuteChoices, minute].sort();
+    const option = (choice, current) => el('option', { value: choice, ...(choice === current ? { selected: '' } : {}) }, choice);
+    const hours = el('select', { 'aria-label': `${label}: hour`, onchange: () => onchange(`${hours.value}:${mins.value}`) }, ...hourChoices.map((h) => option(h, hour)));
+    const mins = el('select', { 'aria-label': `${label}: minutes`, onchange: () => onchange(`${hours.value}:${mins.value}`) }, ...minutes.map((m) => option(m, minute)));
+    return el('span', { class: 'time' }, hours, el('span', { 'aria-hidden': 'true' }, ':'), mins);
+  }
+
+  function restartPicker(state, refresh) {
+    const at = state.settings.restartAt;
+    const save = async (value) => refresh(await api.setSetting('restartAt', value));
+    if (at === 'off') return el('button', { type: 'button', onclick: () => save('04:00') }, 'Off');
+    return el('span', { class: 'row' },
+      timePicker(at.padStart(5, '0'), save, 'Daily restart'),
+      el('button', { type: 'button', onclick: () => save('off') }, 'Turn off'));
+  }
+
+  // When the PC shuts itself down, so it is off before the power is switched
+  // off at the breakers. Each shutdown is a time and the days it applies to.
+  function shutdownSection(state) {
+    const section = el('section', { class: 'shutdowns' });
+    let rules = (state.shutdowns?.rules ?? []).map(({ text, past, ...rule }) => rule);
+    const now = new Date();
+    const years = [now.getFullYear(), now.getFullYear() + 1, now.getFullYear() + 2];
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const fresh = () => ({ time: '18:00', repeat: 'daily', weekly: [1, 2, 3, 4, 5], monthly: [], dates: [], month: pad(now.getMonth() + 1), day: pad(now.getDate()), year: 'every' });
+    let draft = fresh();
+    let adding = false;
+
+    const save = async (next, message) => {
+      try {
+        const result = await api.setSetting('shutdowns', next);
+        state = { ...state, ...result };
+        rules = next;
+        draft = fresh();
+        adding = false;
+        draw(message);
+      } catch (error) { draw('', say(error)); }
+    };
+    const chips = (items, chosen, pick, label) => el('div', { class: 'chips', role: 'group', 'aria-label': label },
+      ...items.map(([value, text]) => el('button', { type: 'button', 'aria-pressed': String(chosen.includes(value)), onclick: () => pick(value) }, text)));
+    const flip = (list, value) => (list.includes(value) ? list.filter((each) => each !== value) : [...list, value]);
+    const describeDate = (date) => {
+      const parts = date.split('-');
+      const [year, month, day] = parts.length === 3 ? parts : [null, ...parts];
+      return `${Number(day)} ${months[Number(month) - 1]}${year ? ` ${year}` : ', every year'}`;
+    };
+
+    function editor() {
+      const repeatChoice = el('div', { class: 'segments', role: 'radiogroup', 'aria-label': 'Repeats' },
+        ...[['daily', 'Every day'], ['weekly', 'Days of the week'], ['monthly', 'Days of the month'], ['dates', 'Dates in the year']].map(([value, text]) => el('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(draft.repeat === value), onclick: () => { draft.repeat = value; draw(); },
+        }, text)));
+      const days = {
+        daily: () => [],
+        weekly: () => [chips(weekdays.map((name, i) => [i, name]), draft.weekly, (i) => { draft.weekly = flip(draft.weekly, i); draw(); }, 'Days of the week')],
+        monthly: () => [chips([...Array.from({ length: 31 }, (_, i) => [i + 1, String(i + 1)]), ['last', 'Last day']], draft.monthly, (d) => { draft.monthly = flip(draft.monthly, d); draw(); }, 'Days of the month'),
+          el('p', { class: 'muted' }, 'A day a month does not have (the 31st in April) is skipped that month; choose Last day for the end of every month.')],
+        dates: () => {
+          const daysIn = new Date(2024, Number(draft.month), 0).getDate();
+          if (Number(draft.day) > daysIn) draft.day = pad(daysIn);
+          const option = (value, text, current) => el('option', { value, ...(value === current ? { selected: '' } : {}) }, text);
+          return [
+            el('div', { class: 'row' },
+              el('select', { 'aria-label': 'Day', onchange: (e) => { draft.day = e.target.value; } }, ...Array.from({ length: daysIn }, (_, i) => option(pad(i + 1), String(i + 1), draft.day))),
+              el('select', { 'aria-label': 'Month', onchange: (e) => { draft.month = e.target.value; draw(); } }, ...months.map((name, i) => option(pad(i + 1), name, draft.month))),
+              el('select', { 'aria-label': 'Year', onchange: (e) => { draft.year = e.target.value; } }, option('every', 'Every year', draft.year), ...years.map((y) => option(String(y), String(y), draft.year))),
+              el('button', { type: 'button', onclick: () => {
+                const date = draft.year === 'every' ? `${draft.month}-${draft.day}` : `${draft.year}-${draft.month}-${draft.day}`;
+                if (!draft.dates.includes(date)) draft.dates = [...draft.dates, date];
+                draw();
+              } }, 'Add this date'),
+            ),
+            draft.dates.length
+              ? el('ul', { class: 'dates' }, ...draft.dates.map((date) => el('li', {}, describeDate(date), el('button', { type: 'button', onclick: () => { draft.dates = draft.dates.filter((d) => d !== date); draw(); } }, 'Remove'))))
+              : el('p', { class: 'muted' }, 'No dates yet. Choose a day and month (and a year, for one time only), then Add this date.'),
+          ];
+        },
+      }[draft.repeat]();
+      const rule = () => ({ time: draft.time, repeat: draft.repeat, ...(draft.repeat === 'weekly' ? { days: draft.weekly } : {}), ...(draft.repeat === 'monthly' ? { days: draft.monthly } : {}), ...(draft.repeat === 'dates' ? { dates: draft.dates } : {}) });
+      return el('div', { class: 'pending' },
+        el('div', { class: 'toggle' }, el('strong', {}, 'Shut down at'), timePicker(draft.time, (value) => { draft.time = value; }, 'Shutdown time')),
+        el('p', {}, el('strong', {}, 'On')), repeatChoice,
+        ...days,
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'primary', onclick: () => save([...rules, rule()], 'Saved.') }, 'Save this shutdown'),
+          el('button', { type: 'button', onclick: () => { draft = fresh(); adding = false; draw(); } }, 'Cancel'),
+        ),
+      );
+    }
+
+    const draw = (message = '', problem = '') => {
+      const described = state.shutdowns?.rules ?? [];
+      section.replaceChildren(
+        el('h2', {}, 'Shutdown schedule'),
+        el('p', { class: 'muted' }, 'Turns this PC off properly at these times, so it is already off when the power is switched off at the breakers. Set as many as you need: every day, chosen days of the week, chosen days of the month, or dates in the year (holidays, closures).'),
+        ...(state.shutdowns && !state.shutdowns.supported ? [el('p', { class: 'note' }, 'This display is not running Windows, so it will not shut itself down.')] : []),
+        el('p', { class: 'note' }, state.shutdowns?.next ? `Next shutdown: ${state.shutdowns.next}.` : 'No shutdown is scheduled. The PC stays on until its power is switched off.'),
+        described.length
+          ? el('ul', { class: 'versions' }, ...described.map((rule, index) => el('li', { class: 'version' },
+            el('div', {}, el('strong', {}, rule.text), ...(rule.past ? [el('p', { class: 'muted' }, 'All its dates have passed.')] : [])),
+            el('button', { type: 'button', onclick: () => { if (window.confirm(`Remove this shutdown?\n${rule.text}`)) save(rules.filter((_, i) => i !== index), 'Removed.'); } }, 'Remove'))))
+          : el('p', { class: 'muted' }, 'No shutdowns yet.'),
+        adding ? editor() : el('div', { class: 'row' }, el('button', { type: 'button', class: 'primary', onclick: () => { adding = true; draw(); } }, 'Add a shutdown')),
+        el('p', { class: 'muted' }, 'Within two minutes of the app starting, a shutdown is not done, so a PC whose power comes back at a shutdown time stays on. A shutdown missed while the PC was off is not done late.'),
+        el('h2', {}, 'When the power comes back'),
+        el('p', { class: 'muted' }, 'Windows cannot switch a PC on. It starts by itself when power returns only if its BIOS/UEFI setting for that (often "Restore on AC power loss" or "After power failure") is set to Power On, not Last State: after a proper shutdown the last state is off. The staff guide explains how to set it, and to test it with Shut down the PC.'),
+        el('p', { class: 'prompt', role: 'status' }, message),
+        ...(problem ? [el('p', { class: 'error', role: 'alert' }, problem)] : []),
       );
     };
     draw();

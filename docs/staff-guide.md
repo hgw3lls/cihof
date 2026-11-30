@@ -139,6 +139,13 @@ as well: it tests each step below on the real machine and records what to correc
 3. **Power on after power loss**: in the PC's BIOS/UEFI settings, set it to
    power on when power is restored. The name varies by manufacturer
    ("AC Power Recovery", "Restore on AC Power Loss", "After Power Failure").
+   Choose **Power On** (or **Always On**), **not Last State**: when the
+   shutdown schedule has turned the PC off properly before the breakers go
+   off, its last state is off, and on Last State it would stay off. To
+   reach the setting, restart the PC and press the key shown as it starts
+   (often Delete, F2, F10 or F12; on some PCs, Windows Settings › System ›
+   Recovery › Advanced startup › UEFI Firmware Settings). Some PCs keep it
+   under Power, Advanced or Chipset. Then test it (section 2.4).
 4. **Windows Update**: set active hours or a maintenance window outside
    opening hours, so an update never restarts the PC in front of visitors.
 5. **Notifications**: turn them off for the exhibit account (Settings,
@@ -213,9 +220,45 @@ Switch on the PC. The exhibit starts by itself.
 
 ### Shutting down
 
-Use the admin panel: **Exit to desktop**, then shut Windows down from the
-Start menu as usual. Cutting the power also works (the exhibit writes
-nothing while it runs), but a normal shutdown is kinder to the PC.
+If the power is switched off at the breakers after closing, set a
+**Shutdown schedule** in the admin panel so the PC turns itself off
+properly a few minutes before. To shut down by hand: admin panel,
+**Exhibit and app › Shut down the PC**. Cutting the power also works (the
+exhibit saves its settings so a power cut never leaves half a file), but a
+proper shutdown is kinder to the PC.
+
+### Shutdown schedule
+
+**Shutdown schedule** in the admin panel lists the times the PC shuts
+itself down, and says when the next one is. **Add a shutdown**, choose the
+time (any hour, in five-minute steps) and when it applies:
+
+- **Every day**;
+- **Days of the week**: tap the days (for example Monday to Friday at
+  17:30, and a separate shutdown for Saturday at 16:00);
+- **Days of the month**: tap the days, or **Last day**; a day a month does
+  not have (the 31st in April) is skipped that month;
+- **Dates in the year**: add each date, either **Every year** (holidays)
+  or one year only (a single closure).
+
+Add as many shutdowns as you need; on a day with two, the earlier one turns
+the PC off. **Remove** deletes one. The PC does not shut down within two
+minutes of the app starting, so if the power comes back at a shutdown time
+it stays on, and a shutdown missed while the PC was off is not done later.
+
+### When the power comes back
+
+The PC starts by itself when the breakers are switched back on only if its
+BIOS/UEFI is set to power on after power loss (section 2.1, step 3): Windows
+itself cannot switch a PC on. Then automatic sign-in (step 2) opens the
+display account, and the exhibit starts at sign-in.
+
+**Test it once, after setting up**: admin panel, **Exhibit and app › Shut
+down the PC**; wait until the PC is off; switch its power off at the wall or
+breaker for half a minute; switch it back on. The PC should start, sign in
+and show the attract screen without anyone touching it. If it stays off,
+the BIOS setting is on Last State or Off. If it stops at the Windows
+sign-in screen, automatic sign-in is not set.
 
 ### Every day
 
@@ -236,7 +279,8 @@ The panel opens on **This display**: what is installed, and anything that
 needs attention (films missing, an update waiting, the staff connection open,
 debugging left on). The menu down its left side opens each page: **Attract
 screen**, **Films**, **Content**, **Staff connection**, **Exhibit and app**
-(back to the start, reload, the recovery panel, restart, sign out, exit) and
+(back to the start, reload, the recovery panel, restart, sign out, shut
+down, exit), **Shutdown schedule** and
 **Settings** (daily restart, start at sign-in, the passcode, debugging). A
 label beside a page in the menu says when something there needs attention.
 
@@ -250,11 +294,13 @@ label beside a page in the menu says when something there needs attention.
 | **Content** | Which content the display is showing: as delivered, or a content update. **Load a content update…** takes in an update made with the staff portal; **Export current content…** gives the portal what the display shows now. Every version is kept and can be shown again. See *Content updates* below. |
 | **Staff connection** | Lets the staff portal fetch what the display shows and send it updates over the network, for as long as you choose, with the code it shows. Closed until opened. See *Staff connection* below. |
 | **Restart app** | Closes and reopens the application. |
+| **Shut down the PC** | Closes the exhibit and turns the PC off properly, as a scheduled shutdown does. |
+| **Shutdown schedule** | When the PC turns itself off: any time of day, every day, on days of the week, on days of the month, or on dates in the year. See *Shutdown schedule* above. |
 | **Exit to desktop** | Closes the exhibit. It stays closed until someone starts it (Start menu, *CIHOF Exhibit*) or the PC restarts. |
 | **Install a new version of the app** | Installs a new version from its installer on a USB stick, with Windows' administrator password; the exhibit closes and opens again by itself (section 4). |
 | **Sign out of Windows** | Closes the exhibit and signs the display account out, to the Windows sign-in screen: the way to reach the administrator account, for example to install a new release. On an account set up to run only the exhibit, **Exit to desktop** leaves a black screen; use this instead. |
 | **Debugging** | Developer tools, menus and window, and mouse pointer. For a developer diagnosing a problem. **They turn themselves off at the next restart**, including the nightly one, so a display is never left in debug mode. |
-| **Daily restart** | The time of the nightly restart, or Off. 04:00 unless changed. |
+| **Daily restart** | The time the app restarts each day (any hour and minute), or Off. 04:00 unless changed. A restart of the app only; it does not turn the PC off. |
 | **Start at sign-in** | Whether the exhibit opens when Windows signs in. Leave it On. |
 | **Attract screen** | What the display shows while nobody is using it: **Mosaic** (every portrait in greyscale, one in colour), **Name wall** (every name in slow rows, no photographs) or **Stacked** (names above a strip of portraits). **Rotate through all three** shows a different one each time the display goes idle. **Spotlight moves every** 4, 6 or 10 seconds. **Motion** Off stops the drifting rows. **Colours**: **Dark** (as designed) or **Light**, for the whole exhibit. **Preview for 30 s** shows your choice without saving it; **Save** keeps it and shows it straight away. |
 | **Change passcode** | Choose a new passcode. |
