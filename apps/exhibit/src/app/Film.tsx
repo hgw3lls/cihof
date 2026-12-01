@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from './Modal.tsx';
 import type { PublishedFilm } from '@cihof/content';
 import type { RuntimePerson } from '../data/runtime.ts';
 import { mediaCountsAsActivity } from '../state/session.ts';
+import { readFilmSettings } from './film-settings.ts';
 
 type Props = {
   person: RuntimePerson;
@@ -27,12 +28,17 @@ type Props = {
  * who cannot hear the film, is one touch away in a drawer over the right of
  * the screen. A person with several films has them listed beside it.
  *
+ * The display's admin may turn the captions or the transcript off, and sets
+ * how loud films play (film-settings.ts); then neither is offered at all, and
+ * visitors have no volume control.
+ *
  * Progress is reported to the session only while the film is actually moving.
  * A film paused, ended or stalled on a broken network is not somebody standing
  * there, and must not hold the display open all evening.
  */
 export function Film({ person, film, onClose, onChoose, listOpen, onList, onProgress, startAt }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const display = useMemo(() => readFilmSettings(typeof window === 'undefined' ? '' : window.location.search), []);
   // A ceremony film opens at this person's part of it, when a curator has
   // approved where that is. Seeking there is not a visitor watching, so it
   // does not count as progress. A moment a search found opens a couple of
@@ -54,7 +60,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
   // Where our own captions cannot be shown, the reviewed words start open.
   // The channel's own player carries its own captions, so the reviewed words
   // and our caption control are not offered beside it.
-  const [drawer, setDrawer] = useState(!ownControls && !embedded);
+  const [drawer, setDrawer] = useState(!ownControls && !embedded && display.transcripts);
 
   // A different film starts afresh: at its beginning (or its part of the
   // ceremony), paused, with nothing wrong yet.
@@ -110,7 +116,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
   }, [film.id, source?.kind]);
 
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || !display.transcripts) return;
     let cancelled = false;
     setTranscript(null);
     fetch(asset(film.transcript))
@@ -118,7 +124,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
       .then((text) => { if (!cancelled) setTranscript(text); })
       .catch(() => { if (!cancelled) setTranscript(''); });
     return () => { cancelled = true; };
-  }, [film.transcript, embedded]);
+  }, [film.transcript, embedded, display.transcripts]);
 
   const reportProgress = useCallback(() => {
     const video = videoRef.current;
@@ -136,6 +142,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
   };
   const openAtStart = () => {
     const video = videoRef.current;
+    if (video) video.volume = display.volume;
     if (video && start > 0 && !seeked.current) {
       seeked.current = true;
       video.currentTime = start;
@@ -173,7 +180,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
               ? (
                 <div className="film__problem" role="alert">
                   <p>{problem || 'This film could not be played on this display.'}</p>
-                  <p>The transcript carries the whole of what was said.</p>
+                  {display.transcripts && <p>The transcript carries the whole of what was said.</p>}
                 </div>
               )
               : embedded && source?.kind === 'youtube'
@@ -206,7 +213,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
                         onError={() => setProblem('This film could not be played on this display.')}
                       >
                         <source src={asset(source.src)} type="video/mp4" />
-                        <track kind="captions" src={asset(film.captions)} srcLang="en" label="English captions" default />
+                        {display.captions && <track kind="captions" src={asset(film.captions)} srcLang="en" label="English captions" default />}
                       </video>
                       {/* The big square is for a hand; the bar's Play is the one a keyboard reaches. */}
                       <button type="button" className="film__big" aria-hidden="true" tabIndex={-1} data-hidden={playingNow ? 'true' : undefined} data-shifted={drawer ? 'true' : undefined} onClick={togglePlay}>
@@ -226,7 +233,7 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
               {film.title && <p className="film__subtitle">{film.title}</p>}
             </header>
 
-            {!embedded && (
+            {!embedded && display.transcripts && (
               <section className="film__transcript" data-open={drawer ? 'true' : undefined} aria-label={`Transcript of ${person.name}`}>
                 <h3>Transcript</h3>
                 {transcript === null
@@ -274,15 +281,15 @@ export function Film({ person, film, onClose, onChoose, listOpen, onList, onProg
                 ? <button type="button" className="film__beginning" onClick={fromBeginning}>From the beginning</button>
                 : person.name}
           </span>
-          {!embedded && (
-            <>
-              <button type="button" className="film__captions" disabled={!ownControls} aria-pressed={captionsOn} onClick={toggleCaptions}>
-                Captions {captionsOn ? 'on' : 'off'}
-              </button>
-              <button type="button" className="film__drawer" aria-pressed={drawer} onClick={() => setDrawer((open) => !open)}>
-                {drawer ? 'Hide transcript' : 'Transcript'}
-              </button>
-            </>
+          {!embedded && display.captions && (
+            <button type="button" className="film__captions" disabled={!ownControls} aria-pressed={captionsOn} onClick={toggleCaptions}>
+              Captions {captionsOn ? 'on' : 'off'}
+            </button>
+          )}
+          {!embedded && display.transcripts && (
+            <button type="button" className="film__drawer" aria-pressed={drawer} onClick={() => setDrawer((open) => !open)}>
+              {drawer ? 'Hide transcript' : 'Transcript'}
+            </button>
           )}
           {several && (
             <button

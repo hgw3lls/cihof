@@ -21,6 +21,7 @@ the staff portal walkthrough (`training/staff-portal.md`) have the detail.
 - [ ] The admin passcode set by the museum, not by the developer, and written down where the museum keeps passwords (2.3)
 - [ ] The films folder chosen in the admin panel, and every film playing (**Films** says how many are found)
 - [ ] The nightly restart time set (**Settings › Daily restart**)
+- [ ] If the power is cut at the breakers after closing: the shutdown schedule set before that time (**Shutdown schedule**), the BIOS set to power on after power loss (not Last State), and tested: shut down from the admin panel, power off at the breaker, power on, and the attract screen comes back by itself (staff guide 2.1, *When the power comes back*)
 - [ ] The attract screen chosen (**Attract screen and colours**)
 - [ ] Recorded: the app's version and release (admin panel, **This display**): __________
 

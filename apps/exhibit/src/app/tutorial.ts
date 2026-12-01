@@ -75,7 +75,7 @@ export function tutorialSteps(facts: TutorialFacts): TutorialStep[] {
   }, {
     id: 'choose',
     title: 'Choose someone',
-    body: 'Touch a face, and their card opens: their name, what they were honoured for, and the start of their story. The × on the card closes it and leaves you on the whole wall. Hold a face to see whose it is without choosing them, or pull it down to open their story at once.',
+    body: 'Touch a face, and their card opens: their name, what they were honored for, and the start of their story. The × on the card closes it and leaves you on the whole wall. Hold a face to see whose it is without choosing them, or pull it down to open their story at once.',
     target: '.field',
   }, {
     id: 'compare',
@@ -170,8 +170,8 @@ export function tutorialSteps(facts: TutorialFacts): TutorialStep[] {
   steps.push({
     id: 'theme',
     title: 'Light or dark',
-    body: 'This key turns the colours light or dark. '
-      + (facts.installed ? 'The display goes back to its own colours for the next visitor.' : 'This device keeps your choice for next time.'),
+    body: 'This key turns the colors light or dark. '
+      + (facts.installed ? 'The display goes back to its own colors for the next visitor.' : 'This device keeps your choice for next time.'),
     target: '.lensbar__theme',
   }, {
     id: 'finish',

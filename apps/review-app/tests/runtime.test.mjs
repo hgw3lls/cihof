@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { dataFolderProblem, installRuntime, isExportedFile, isUpdateFile, isOwnPage, isWebAddress, syncDataFolder } from '../src/runtime.mjs';
+import { clearSavedState, dataFolderProblem, installRuntime, isExportedFile, isUpdateFile, isOwnPage, isWebAddress, savedState, syncDataFolder } from '../src/runtime.mjs';
 
 const place = (root, files) => {
   for (const [path, text] of Object.entries(files)) {
@@ -93,4 +93,21 @@ test('only the review\'s own pages stay in the window, and only an exported file
   assert.equal(isUpdateFile(join(updates, 'cihof-update-2026-10-03-1015.cihof'), updates), true);
   assert.equal(isUpdateFile(join(updates, 'cihof-update-notes.txt'), updates), false);
   assert.equal(isUpdateFile(join(exports, 'cihof-decisions-jane-2026-10-01-090000.json'), updates), false);
+});
+
+test('starting fresh clears the working copy and the settings, and nothing else', async () => {
+  const userData = temp();
+  place(userData, {
+    'settings.json': '{"dataFolder":"/gone"}',
+    'review/.portal/base.json': '{}',
+    'review/data/cihof_curated_metadata.json': '{}',
+    'Preferences': 'electron',
+  });
+  assert.deepEqual(savedState(userData), [join(userData, 'review'), join(userData, 'settings.json')]);
+  const removed = [];
+  const cleared = await clearSavedState(userData, async (path) => { removed.push(path); rmSync(path, { recursive: true, force: true }); });
+  assert.deepEqual(cleared, removed);
+  assert.deepEqual(savedState(userData), []);
+  assert.ok(existsSync(join(userData, 'Preferences')));
+  assert.deepEqual(await clearSavedState(userData, async () => assert.fail('nothing left to clear')), []);
 });

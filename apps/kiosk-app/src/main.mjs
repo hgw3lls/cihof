@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, session } from 'electron';
+import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,10 +9,12 @@ import { createKioskServer } from './server.mjs';
 import { createContentStore } from './content-store.mjs';
 import { connectionMinutes, createStaffConnection } from './connection.mjs';
 import { filmsState } from './films-folder.mjs';
+import { describeInstall, installerArgs, readInstaller } from './app-update.mjs';
 import { createHotspot } from './hotspot.mjs';
 import { isAdminShortcut, isAllowedNavigation, isBlockedKey } from './policy.mjs';
 import { freezeWatch, heartbeatWatch } from './watch.mjs';
-import { attemptPasscode, attractProblem, attractSettings, exhibitAddress, hashPasscode, loadSettings, passcodeProblem, saveSettings, themeGround } from './settings.mjs';
+import { cameDue, describeRule, describeWhen, isPast, nextShutdown, scheduleProblem, cleanRule } from './schedule.mjs';
+import { attemptPasscode, attractProblem, attractSettings, exhibitAddress, filmProblem, filmSettings, hashPasscode, loadSettings, passcodeProblem, saveSettings, themeGround } from './settings.mjs';
 
 /**
  * The installed exhibit as an application of its own.
@@ -51,6 +54,9 @@ let adminSetupAllowed = false;
 let quitting = false;
 let origin = '';
 let restartTimer = null;
+let shutdownWatch = null;
+/** When the app started: a PC that has only just come on is never shut down again at once. */
+const startedAt = Date.now();
 let previewTimer = null;
 /** The display's content: as delivered, and the updates since (content-store.mjs). */
 let content = null;
@@ -62,6 +68,8 @@ let staffConnection = null;
 const hotspot = createHotspot();
 /** How to join it while it is on for the staff connection. */
 let hotspotJoin = null;
+/** A new version of the app chosen in the admin panel, waiting for staff to install it. */
+let pendingInstaller = null;
 /** The check-in watch of each exhibit window's page, by its web contents. */
 const heartbeats = new Map();
 
@@ -123,6 +131,7 @@ async function start() {
   applyStartAtLogin();
   applyMenu();
   scheduleRestart();
+  watchShutdowns();
 
   ipcMain.on('exhibit:alive', (event) => heartbeats.get(event.sender.id)?.beat());
   ipcMain.on('exhibit:admin-gesture', (event) => {
@@ -252,6 +261,50 @@ function restartApp() {
   app.exit(0);
 }
 
+/**
+ * Scheduled shutdowns (schedule.mjs). Checked every 15 seconds against the
+ * clock, rather than one long timer, so a change of clock (summer time) or a
+ * shutdown months away is always right. Not in the first two minutes after
+ * the app starts: a PC whose power came back at a shutdown time would
+ * otherwise go straight off again.
+ */
+function watchShutdowns() {
+  if (shutdownWatch) clearInterval(shutdownWatch);
+  let checked = new Date();
+  shutdownWatch = setInterval(() => {
+    const now = new Date();
+    const due = cameDue(settings.shutdowns, checked, now);
+    checked = now;
+    if (due && now.getTime() - startedAt > 2 * 60_000) shutDownPc('scheduled');
+  }, 15_000);
+}
+
+/**
+ * Shuts the PC down properly: the exhibit closes, then Windows shuts down.
+ * Outside an installed Windows app (development, tests) it only says so.
+ */
+function shutDownPc(why) {
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.CIHOF_NO_SHUTDOWN) {
+    console.log(`[cihof] would shut the PC down now (${why})`);
+    return false;
+  }
+  quitting = true;
+  // /s shut down, /f close anything still open rather than wait on it, /t 0 now.
+  execFile('shutdown.exe', ['/s', '/f', '/t', '0'], { windowsHide: true }, () => {});
+  setTimeout(() => app.quit(), 1500);
+  return true;
+}
+
+/** The schedule for the admin panel: each shutdown in words, and the next one. */
+function shutdownState() {
+  const next = nextShutdown(settings.shutdowns);
+  return {
+    rules: settings.shutdowns.map((rule) => ({ ...rule, text: describeRule(rule), past: isPast(rule) })),
+    next: next ? describeWhen(next) : null,
+    supported: process.platform === 'win32',
+  };
+}
+
 // ------------------------------------------------------------------- admin
 
 function openAdmin({ setupAllowed }) {
@@ -263,8 +316,9 @@ function openAdmin({ setupAllowed }) {
   admin = new BrowserWindow({
     parent: exhibit ?? undefined,
     modal: true,
-    width: 760,
-    height: 900,
+    // Room for the menu down the side and a page beside it, within the screen.
+    width: Math.min(1080, screen.getPrimaryDisplay().workAreaSize.width - 40),
+    height: Math.min(900, screen.getPrimaryDisplay().workAreaSize.height - 40),
     frame: false,
     resizable: false,
     alwaysOnTop: true,
@@ -306,9 +360,10 @@ function adminState() {
     unlocked: adminUnlocked,
     lockedForMs: Math.max(settings.lockout.until - Date.now(), 0),
     debug: { ...debug },
-    settings: { restartAt: settings.restartAt, startAtLogin: settings.startAtLogin, port: settings.port, ...attractSettings(settings) },
+    settings: { restartAt: settings.restartAt, startAtLogin: settings.startAtLogin, port: settings.port, ...attractSettings(settings), ...filmSettings(settings) },
     app: { version: app.getVersion(), platform: process.platform, ...releaseInfo() },
     films: filmsState(siteRoot, settings.videosFolder),
+    shutdowns: shutdownState(),
     content: content ? { ...content.state(), pending: pendingUpdate?.report ?? null } : { unavailable: true },
     connection: {
       ...(staffConnection ? staffConnection.state() : { open: false, log: [] }),
@@ -395,6 +450,10 @@ function registerAdminHandlers() {
       msUntil(String(value)); // throws on a bad time
       settings = { ...settings, restartAt: String(value) };
       scheduleRestart();
+    } else if (name === 'shutdowns') {
+      const problem = scheduleProblem(value);
+      if (problem) throw new Error(problem);
+      settings = { ...settings, shutdowns: value.map(cleanRule) };
     } else if (name === 'startAtLogin') {
       settings = { ...settings, startAtLogin: Boolean(value) };
       applyStartAtLogin();
@@ -406,6 +465,13 @@ function registerAdminHandlers() {
       if (problem) throw new Error(problem);
       settings = { ...settings, [name]: value };
       exhibit?.setBackgroundColor(themeGround[attractSettings(settings).theme]);
+      exhibit?.loadURL(exhibitAddress(origin, settings));
+    } else if (['captions', 'transcripts', 'filmVolume'].includes(name)) {
+      // Read by the exhibit as it loads, like the attract settings: it is
+      // reopened at once, on its attract screen.
+      const problem = filmProblem(name, value);
+      if (problem) throw new Error(problem);
+      settings = { ...settings, [name]: value };
       exhibit?.loadURL(exhibitAddress(origin, settings));
     } else {
       throw new Error(`Unknown setting: ${name}`);
@@ -452,6 +518,36 @@ function registerAdminHandlers() {
     saveSettings(settingsPath, settings);
     return adminState();
   });
+
+  // A new version of the app: its installer chosen with the system's own
+  // picker, then started from here (app-update.mjs). Windows only.
+  handle('admin:app-update-choose', async () => {
+    if (process.platform !== 'win32') throw new Error('Installing a new version from here is only for a Windows display.');
+    const result = await dialog.showOpenDialog(admin ?? exhibit, {
+      title: 'Choose the new version of the app',
+      message: 'Choose the installer: CIHOF-Exhibit-Setup-<version>.exe, from the USB stick the developer gave.',
+      filters: [{ name: 'CIHOF Exhibit installer', extensions: ['exe'] }],
+      properties: ['openFile'],
+    });
+    admin?.focus();
+    if (result.canceled || !result.filePaths[0]) { pendingInstaller = null; return { chosen: null }; }
+    const installer = readInstaller(result.filePaths[0]);
+    if (installer.problem) { pendingInstaller = null; return { chosen: null, problem: installer.problem }; }
+    pendingInstaller = { path: result.filePaths[0], ...installer };
+    return { chosen: { name: installer.name, version: installer.version, ...describeInstall(installer.version, app.getVersion()) } };
+  });
+  handle('admin:app-update-install', () => {
+    if (!pendingInstaller) throw new Error('Choose the installer first.');
+    const { path } = pendingInstaller;
+    pendingInstaller = null;
+    // Started on its own, so it outlives this app, which it closes before
+    // installing and opens again afterwards. The exhibit stays up until then.
+    const child = spawn(path, installerArgs, { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  });
+  handle('admin:app-update-cancel', () => { pendingInstaller = null; return true; });
 
   // A content update from the staff portal, chosen with the system's own
   // picker and checked before anything changes.
@@ -551,6 +647,24 @@ function registerAdminHandlers() {
     if (action === 'home') { exhibit?.loadURL(exhibitAddress(origin, settings)); admin?.close(); return true; }
     if (action === 'restart') { restartApp(); return true; }
     if (action === 'exit') { quitting = true; app.quit(); return true; }
+    // Shut the PC down now, as a scheduled shutdown does: also how staff
+    // check that the PC comes back by itself when the power does.
+    if (action === 'shutdown') {
+      if (process.platform !== 'win32') throw new Error('Shutting down is only for a Windows display.');
+      shutDownPc('from the admin panel');
+      return true;
+    }
+    // Sign out of Windows: back to the sign-in screen, where an administrator
+    // can sign in to install a new version of the app. On an account where the
+    // exhibit is all there is (no Windows desktop), Exit to desktop leaves only
+    // a black screen; this is the way out.
+    if (action === 'signout') {
+      if (process.platform !== 'win32') throw new Error('Signing out is only for a Windows display.');
+      quitting = true;
+      execFile('shutdown.exe', ['/l'], { windowsHide: true }, () => {});
+      setTimeout(() => app.quit(), 1500);
+      return true;
+    }
     throw new Error(`Unknown action: ${action}`);
   }, { needsUnlock: false });
 }

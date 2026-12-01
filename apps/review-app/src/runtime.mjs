@@ -153,3 +153,27 @@ export function isUpdateFile(path, updatesDir) {
   const full = resolve(path);
   return full.startsWith(resolve(updatesDir) + sep) && /cihof-update-[^/\\]+\.cihof$/.test(full) && existsSync(full);
 }
+
+/**
+ * What the app keeps on this computer between uses: its working copy (the
+ * review's code, the copied records or a display's content, unsent decisions,
+ * the portal's own record) and its settings (the data folder, the mode). The
+ * display updates and exported decisions in Documents are not part of it.
+ */
+export function savedState(userData) {
+  return [join(userData, 'review'), join(userData, 'settings.json')].filter((path) => existsSync(path));
+}
+
+/**
+ * Clears what savedState lists, each part handed to `remove` (the app passes
+ * Electron's shell.trashItem, so it can be taken back out of the Bin), so the
+ * app starts as if newly installed. Says what was cleared.
+ */
+export async function clearSavedState(userData, remove) {
+  const cleared = [];
+  for (const path of savedState(userData)) {
+    await remove(path);
+    cleared.push(path);
+  }
+  return cleared;
+}

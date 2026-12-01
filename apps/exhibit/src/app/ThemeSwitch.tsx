@@ -12,7 +12,7 @@ export function ThemeSwitch({ theme, onChoose }: { theme: Theme; onChoose: (next
   const next = otherTheme(theme, window.matchMedia('(prefers-color-scheme: dark)').matches);
   const label = next === 'dark' ? 'Dark' : 'Light';
   return (
-    <button type="button" className="lensbar__theme" data-next={next} aria-label={`${label} colours`} onClick={() => onChoose(next)}>
+    <button type="button" className="lensbar__theme" data-next={next} aria-label={`${label} colors`} onClick={() => onChoose(next)}>
       <span className="lensbar__swatch" aria-hidden="true" />
       {label}
     </button>

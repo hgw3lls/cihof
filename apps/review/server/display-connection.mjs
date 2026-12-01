@@ -70,7 +70,8 @@ export async function fetchExport(display, file) {
   const response = await display.fetchImpl(`${display.base}${path}`, { headers, signal: AbortSignal.timeout(30 * 60_000) });
   if (!response.ok || !response.body) {
     const text = await response.text().catch(() => '');
-    throw new Error(response.status === 401 ? 'The display did not accept the pairing code.' : `The display could not export its content. ${text}`);
+    if (response.status === 401) throw new Error('The display did not accept the pairing code.');
+    throw new Error(`The display could not export its content. ${exportProblemHelp(text)}`);
   }
   const hash = createHash('sha256');
   await pipeline(Readable.fromWeb(response.body), new Transform({ transform(chunk, _encoding, next) { hash.update(chunk); next(null, chunk); } }), createWriteStream(file));
@@ -94,4 +95,24 @@ export async function sendUpdate(display, file) {
 
 export async function applyUpdate(display, id, { now = false, force = false } = {}) {
   return call(display, 'POST', `/cihof/updates/${id}/apply?now=${now ? 'yes' : 'no'}&force=${force ? 'yes' : 'no'}`, { timeout: 10 * 60_000 });
+}
+
+/**
+ * What staff can do about an export the display's app refused. Two problems
+ * of earlier versions of the display app are named: a hidden file it listed
+ * but its installer left out, and a content update whose unchanged files went
+ * with the app it was applied under. Neither is fixed from here: the display
+ * needs the current app, or its delivered content.
+ */
+export function exportProblemHelp(text) {
+  const said = String(text ?? '').trim();
+  let error = said;
+  try { error = JSON.parse(said).error ?? said; } catch { /* plain text */ }
+  if (/[\\/]\.[^\\/]+'?$/.test(error) && /ENOENT/.test(error)) {
+    return `This display's app is an earlier version, which cannot export its delivered content. Install the current version of CIHOF Exhibit on the display, then try again. (${error})`;
+  }
+  if (/A file of the current version is missing from the display/.test(error)) {
+    return `The content update this display shows lost some of its files when the app was updated. On the display, in the admin panel's Content, choose Go back to it on the content delivered with the app, then try again; make the update again from there. (${error})`;
+  }
+  return error;
 }

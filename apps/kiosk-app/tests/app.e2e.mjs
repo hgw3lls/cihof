@@ -139,6 +139,7 @@ try {
   assert.ok(!JSON.stringify(stored).includes('2468'));
   step('Ctrl+Shift+A sets the first passcode, stored hashed');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Attract screen/ }).click();
   await admin.getByRole('radio', { name: /Name wall/ }).click();
   await admin.getByRole('button', { name: 'Save' }).click();
   await admin.getByText('Saved.').waitFor();
@@ -155,6 +156,44 @@ try {
   assert.equal(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).theme, 'light');
   step('choosing light colours in admin saves them and shows them on the display');
 
+  await admin.locator('nav.menu').getByRole('button', { name: /^Films/ }).click();
+  await admin.locator('.playback .toggle', { hasText: 'Captions' }).getByRole('button').click();
+  await admin.getByRole('radio', { name: '50%' }).click();
+  await admin.getByRole('radio', { name: '50%', checked: true }).waitFor();
+  await exhibit.waitForFunction(() => new URL(location.href).searchParams.get('volume') === '50', null, { timeout: 10_000 });
+  assert.equal(new URL(exhibit.url()).searchParams.get('captions'), '0');
+  assert.equal(new URL(exhibit.url()).searchParams.get('transcripts'), '1');
+  const filmSaved = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'));
+  assert.deepEqual([filmSaved.captions, filmSaved.transcripts, filmSaved.filmVolume], [false, true, 50]);
+  step('captions off and the film volume chosen in admin are saved and given to the exhibit');
+
+  await admin.locator('nav.menu').getByRole('button', { name: /^Shutdown schedule/ }).click();
+  await admin.getByText('No shutdown is scheduled.').waitFor();
+  await admin.getByRole('button', { name: 'Add a shutdown' }).click();
+  await admin.getByLabel('Shutdown time: hour').selectOption('17');
+  await admin.getByLabel('Shutdown time: minutes').selectOption('35');
+  await admin.getByRole('radio', { name: 'Days of the week' }).click();
+  await admin.getByRole('group', { name: 'Days of the week' }).getByRole('button', { name: 'Fri' }).click();
+  await admin.getByRole('button', { name: 'Save this shutdown' }).click();
+  await admin.getByText('Every Monday, Tuesday, Wednesday and Thursday at 17:35').waitFor();
+  await admin.getByRole('button', { name: 'Add a shutdown' }).click();
+  await admin.getByRole('radio', { name: 'Dates in the year' }).click();
+  await admin.getByLabel('Month').selectOption('12');
+  await admin.getByLabel('Day', { exact: true }).selectOption('24');
+  await admin.getByRole('button', { name: 'Add this date' }).click();
+  await admin.getByRole('button', { name: 'Save this shutdown' }).click();
+  await admin.getByText('24 December every year, at 18:00').waitFor();
+  await admin.getByText(/^Next shutdown: /).waitFor();
+  if (process.env.CIHOF_SCREENSHOTS) await admin.screenshot({ path: join(process.env.CIHOF_SCREENSHOTS, 'shutdown-schedule.png') });
+  const scheduled = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).shutdowns;
+  assert.deepEqual(scheduled, [{ time: '17:35', repeat: 'weekly', days: [1, 2, 3, 4] }, { time: '18:00', repeat: 'dates', dates: ['12-24'] }]);
+  step('shutdowns are scheduled at any time, on days of the week and dates in the year, and saved');
+
+  await admin.locator('nav.menu').getByRole('button', { name: /^Settings/ }).click();
+  await admin.getByLabel('Daily restart: hour').selectOption('13');
+  await admin.getByLabel('Daily restart: minutes').selectOption('25');
+  await admin.waitForFunction(() => window.cihofAdmin.state().then((s) => s.settings.restartAt === '13:25'), null, { timeout: 5000 });
+  step('the daily restart can be set to any time of day');
   const debugSwitch = (label) => admin.locator('.toggle', { hasText: label }).getByRole('button');
   await debugSwitch('Mouse pointer').click();
   await wait(1500);
@@ -199,6 +238,7 @@ try {
   const work = mkdtempSync(join(tmpdir(), 'cihof-content-'));
   const exported = join(work, 'export.cihof');
   await electronApp.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, exported);
+  await admin.locator('nav.menu').getByRole('button', { name: /^Content/ }).click();
   await admin.getByRole('button', { name: 'Export current content…' }).click();
   await admin.getByText(/Exported to/).waitFor({ timeout: 60_000 });
   assert.ok(existsSync(exported));
@@ -239,6 +279,7 @@ try {
   step('the delivered content can be shown again, and the update is kept to show again');
 
   // The staff connection: opened from the panel, reached with the code it shows, closed again.
+  await admin.locator('nav.menu').getByRole('button', { name: /^Staff connection/ }).click();
   await admin.getByRole('button', { name: 'Open a staff connection' }).click();
   const code = (await admin.locator('.connection .code').textContent({ timeout: 30_000 }))?.trim() ?? '';
   assert.match(code, /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
@@ -252,6 +293,7 @@ try {
   step('a staff connection opens from the panel, answers only its code, and closes');
 
   const closed = new Promise((done) => electronApp.process().once('exit', done));
+  await admin.locator('nav.menu').getByRole('button', { name: /^Exhibit and app/ }).click();
   await admin.getByRole('button', { name: 'Exit to desktop' }).click({ noWaitAfter: true }).catch(() => {});
   await Promise.race([closed, wait(8000).then(() => { throw new Error('the app did not exit'); })]);
   step('Exit to desktop closes the app');

@@ -5,6 +5,10 @@
   const view = document.getElementById('view');
   document.getElementById('close').addEventListener('click', () => api.action('close'));
 
+  // What went wrong, in the app's own words: without the wrapping Electron
+  // adds to an error from the main process.
+  const say = (error) => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');
+
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
@@ -87,26 +91,192 @@
     view.append(el('p', { class: 'prompt' }, prompt), dots, error, pad);
   }
 
+  // The panel is organized into pages, one at a time, chosen from the menu
+  // down its side. The page chosen stays chosen while the panel is open.
+  let page = 'overview';
+
   function panel(state) {
     document.onkeydown = null;
     const act = (name, confirmText) => async () => {
       if (confirmText && !window.confirm(confirmText)) return;
       await api.action(name);
     };
+    const refresh = (next) => panel({ ...state, ...next, unlocked: true });
     const toggle = (key, label, help) => el('div', { class: 'toggle' },
       el('div', {}, el('strong', {}, label), el('p', { class: 'muted' }, help)),
       el('button', {
         type: 'button', 'aria-pressed': String(state.debug[key]),
-        onclick: async () => { const next = await api.setDebug({ [key]: !state.debug[key] }); panel({ ...state, ...next, unlocked: true }); },
+        onclick: async () => refresh(await api.setDebug({ [key]: !state.debug[key] })),
       }, state.debug[key] ? 'On' : 'Off'),
     );
-    const times = ['off', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00'];
-    if (!times.includes(state.settings.restartAt)) times.push(state.settings.restartAt);
+    const status = displayStatus(state);
+    const pages = [
+      { id: 'overview', label: 'This display', draw: () => overview(state, status, go) },
+      { id: 'attract', label: 'Attract screen', draw: () => attractSection(state) },
+      { id: 'films', label: 'Films', badge: status.films, draw: () => filmsSection(state) },
+      { id: 'content', label: 'Content', badge: status.content, draw: () => contentSection(state) },
+      { id: 'connection', label: 'Staff connection', badge: status.connection, draw: () => connectionSection(state) },
+      { id: 'shutdowns', label: 'Shutdown schedule', badge: status.shutdowns, draw: () => shutdownSection(state) },
+      {
+        id: 'app', label: 'Exhibit and app', draw: () => el('section', {},
+          el('h2', {}, 'Exhibit'),
+          el('p', { class: 'muted' }, 'For when the exhibit is stuck, or showing the wrong thing.'),
+          el('div', { class: 'row' },
+            el('button', { type: 'button', onclick: act('home') }, 'Back to the start'),
+            el('button', { type: 'button', onclick: act('reload') }, 'Reload'),
+            el('button', { type: 'button', onclick: act('recovery') }, 'Recovery panel'),
+          ),
+          appUpdateSection(state),
+          el('h2', {}, 'Application'),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Restart app'), el('p', { class: 'muted' }, 'Closes and opens the exhibit again. Visitors see it come back in a few seconds.')),
+            el('button', { type: 'button', onclick: act('restart', 'Restart the exhibit app now?') }, 'Restart app'),
+          ),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Sign out of Windows'), el('p', { class: 'muted' }, 'To reach the administrator account, for example to install a new version of the app. The exhibit comes back when the display account signs in again, or the PC restarts.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('signout', 'Close the exhibit and sign out of Windows? The PC goes to its sign-in screen, where an administrator can sign in, for example to install a new version of the app. The exhibit comes back when the display account signs in again, or the PC restarts.') }, 'Sign out of Windows'),
+          ),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Shut down the PC'), el('p', { class: 'muted' }, 'Closes the exhibit and turns this PC off properly, as a scheduled shutdown does. Also how to check that the PC starts again by itself when the power comes back.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('shutdown', 'Close the exhibit and shut this PC down now? It stays off until it is switched on again, or its power is switched off and on at the breakers (if it is set up to start when power returns).') }, 'Shut down'),
+          ),
+          el('div', { class: 'action' },
+            el('div', {}, el('strong', {}, 'Exit to desktop'), el('p', { class: 'muted' }, 'Closes the exhibit and shows the Windows desktop. On an account set up to run only the exhibit there is no desktop, and the screen stays black: sign out instead.')),
+            el('button', { type: 'button', class: 'danger', onclick: act('exit', 'Close the exhibit and show the desktop? It stays closed until it is started again or the PC restarts.') }, 'Exit to desktop'),
+          ),
+        ),
+      },
+      {
+        id: 'settings', label: 'Settings', badge: status.debug, draw: () => el('section', {},
+          el('h2', {}, 'Settings'),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Restarts the exhibit app once a day, which keeps a display that runs for months from slowing down. Any time of day, or Off. To turn the PC off, use the Shutdown schedule.')),
+            restartPicker(state, refresh),
+          ),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Start at sign-in'), el('p', { class: 'muted' }, 'Opens the exhibit when this computer account signs in.')),
+            el('button', {
+              type: 'button', 'aria-pressed': String(state.settings.startAtLogin),
+              onclick: async () => refresh(await api.setSetting('startAtLogin', !state.settings.startAtLogin)),
+            }, state.settings.startAtLogin ? 'On' : 'Off'),
+          ),
+          el('div', { class: 'toggle' },
+            el('div', {}, el('strong', {}, 'Admin passcode'), el('p', { class: 'muted' }, 'The digits that open this panel.')),
+            el('button', { type: 'button', onclick: () => changePasscode(state) }, 'Change passcode'),
+          ),
+          el('h2', {}, 'Debugging'),
+          el('p', { class: 'note' }, 'For a developer. These turn themselves off when the app next restarts, including the nightly restart.'),
+          toggle('devtools', 'Developer tools', 'Opens Chromium developer tools and allows browser shortcuts (reload, zoom, inspect).'),
+          toggle('menus', 'Menus and window', 'Shows the app in a normal window with its menu bar and a right-click menu.'),
+          toggle('cursor', 'Mouse pointer', 'Shows the pointer, which is hidden on the touchscreen.'),
+        ),
+      },
+    ];
+    if (!pages.some((each) => each.id === page)) page = 'overview';
 
-    view.replaceChildren(
-      attractSection(state),
+    // Moving to another page reads the display's state again, so the menu's
+    // badges follow what was done on the page before.
+    function go(id) {
+      page = id;
+      api.state().then((next) => (next.unlocked ? panel({ ...next, unlocked: true }) : render())).catch(draw);
+    }
+    function draw() {
+      const current = pages.find((each) => each.id === page);
+      view.replaceChildren(el('div', { class: 'layout' },
+        el('nav', { class: 'menu', 'aria-label': 'Settings pages' },
+          ...pages.map((each) => el('button', {
+            type: 'button', ...(each.id === page ? { 'aria-current': 'page' } : {}),
+            onclick: () => go(each.id),
+          }, el('span', {}, each.label), ...(each.badge ? [el('span', { class: `badge badge--${each.badge.tone}` }, each.badge.text)] : []))),
+        ),
+        el('div', { class: 'page' }, current.draw()),
+      ));
+      view.querySelector('.page').scrollTop = 0;
+    }
+    draw();
+  }
 
+  // A new version of the app, from the installer the developer hands over:
+  // chosen here, checked by its name, and installed when staff say so.
+  function appUpdateSection(state) {
+    const section = el('section', { class: 'app-update' });
+    const draw = (chosen = null, message = '', problem = '') => {
+      section.replaceChildren(
+        el('h2', {}, 'New version of the app'),
+        el('p', { class: 'muted' }, `This display has version ${state.app.version}. A new version comes as an installer, CIHOF-Exhibit-Setup-<version>.exe, on a USB stick.`),
+        ...(chosen
+          ? [
+            el('div', { class: 'pending' },
+              el('p', {}, el('strong', {}, chosen.name)),
+              el('p', { class: chosen.kind === 'newer' ? 'muted' : 'note' }, chosen.text),
+              el('p', { class: 'muted' }, 'Windows asks for the administrator\'s password. Then the exhibit closes, the new version installs, and the exhibit opens again by itself: about a minute, with the screen dark meanwhile. Its settings, passcode, films folder and content updates are kept.'),
+              el('div', { class: 'row' },
+                el('button', {
+                  type: 'button', class: 'primary',
+                  onclick: async () => {
+                    try { await api.installAppUpdate(); draw(null, 'Starting the installer. Windows asks for the administrator\'s password next. If you refuse it, nothing changes.'); } catch (error) { draw(chosen, '', say(error)); }
+                  },
+                }, 'Install it'),
+                el('button', { type: 'button', onclick: async () => { await api.cancelAppUpdate(); draw(); } }, 'Cancel'),
+              ),
+            ),
+          ]
+          : [el('div', { class: 'row' }, el('button', {
+            type: 'button',
+            onclick: async () => {
+              try {
+                const result = await api.chooseAppUpdate();
+                draw(result.chosen, '', result.problem ?? '');
+              } catch (error) { draw(null, '', say(error)); }
+            },
+          }, 'Install a new version of the app…'))]),
+        el('p', { class: 'prompt', role: 'status' }, message),
+        ...(problem ? [el('p', { class: 'error', role: 'alert' }, problem)] : []),
+      );
+    };
+    draw();
+    return section;
+  }
+
+  /** What needs attention, for the menu and the overview: films missing, an update waiting, a connection open, debugging on. */
+  function displayStatus(state) {
+    const films = state.films ?? { total: 0, inFolder: 0, inApp: 0, folder: null, folderFound: false };
+    const missing = films.total - films.inFolder - films.inApp;
+    const content = state.content ?? {};
+    const debugOn = Object.values(state.debug ?? {}).some(Boolean);
+    return {
+      films: films.total === 0 ? null
+        : films.folder && !films.folderFound ? { tone: 'warn', text: 'Not found' }
+          : missing > 0 ? { tone: 'warn', text: `${missing} missing` }
+            : { tone: 'ok', text: 'All found' },
+      content: content.unavailable ? { tone: 'warn', text: 'Unavailable' }
+        : content.pending ? { tone: 'warn', text: 'Update waiting' }
+          : content.onDelivered === false ? { tone: 'ok', text: 'Updated' } : null,
+      connection: state.connection?.open ? { tone: 'warn', text: 'Open' } : null,
+      debug: debugOn ? { tone: 'warn', text: 'Debug on' } : null,
+      shutdowns: state.shutdowns?.rules?.some((rule) => !rule.past) ? { tone: 'ok', text: 'Set' } : null,
+    };
+  }
+
+  // The first page: what this display is, and anything that needs attention.
+  function overview(state, status, go) {
+    const films = state.films ?? { total: 0, inFolder: 0, inApp: 0 };
+    const content = state.content ?? {};
+    const tile = (id, title, line, badge) => el('button', { type: 'button', class: 'tile', onclick: () => go(id) },
+      el('span', { class: 'tile__title' }, title, ...(badge ? [el('span', { class: `badge badge--${badge.tone}` }, badge.text)] : [])),
+      el('span', { class: 'muted' }, line));
+    const restart = state.settings.restartAt === 'off' ? 'No daily restart' : `Restarts daily at ${state.settings.restartAt}`;
+    const nextShutdown = state.shutdowns?.next ? `Next: ${state.shutdowns.next}` : 'No shutdowns scheduled';
+    return el('section', {},
       el('h2', {}, 'This display'),
+      el('div', { class: 'tiles' },
+        tile('films', 'Films', films.total ? `${films.inFolder + films.inApp} of ${films.total} can play` : 'This release has no films', status.films),
+        tile('content', 'Content', content.unavailable ? 'Updates are not available' : content.pending ? `${content.pending.file} is waiting to be applied` : content.onDelivered === false ? 'Showing an update made in the staff portal' : 'Showing the content delivered with the app', status.content),
+        tile('connection', 'Staff connection', state.connection?.open ? 'Open: the staff portal can reach this display' : 'Closed', status.connection),
+        tile('shutdowns', 'Shutdown schedule', nextShutdown, status.shutdowns),
+        tile('settings', 'Settings', `${restart} · ${state.settings.startAtLogin ? 'starts at sign-in' : 'does not start at sign-in'}`, status.debug),
+      ),
+      el('h2', {}, 'About'),
       el('dl', {},
         el('dt', {}, 'Release'), el('dd', {}, state.app.release),
         el('dt', {}, 'Content'), el('dd', {}, state.app.content),
@@ -114,47 +284,6 @@
         el('dt', {}, 'App'), el('dd', {}, `${state.app.version} · ${state.app.platform} · port ${state.settings.port}`),
         el('dt', {}, 'Made by'), el('dd', {}, 'Tony Yanick, for Western Reserve Historical Society'),
       ),
-
-      filmsSection(state),
-
-      contentSection(state),
-      connectionSection(state),
-
-      el('h2', {}, 'Exhibit'),
-      el('div', { class: 'row' },
-        el('button', { type: 'button', onclick: act('home') }, 'Back to the start'),
-        el('button', { type: 'button', onclick: act('reload') }, 'Reload'),
-        el('button', { type: 'button', onclick: act('recovery') }, 'Recovery panel'),
-      ),
-
-      el('h2', {}, 'Application'),
-      el('div', { class: 'row' },
-        el('button', { type: 'button', onclick: act('restart', 'Restart the exhibit app now?') }, 'Restart app'),
-        el('button', { type: 'button', class: 'danger', onclick: act('exit', 'Close the exhibit and show the desktop? It stays closed until it is started again or the PC restarts.') }, 'Exit to desktop'),
-      ),
-
-      el('h2', {}, 'Debugging'),
-      el('p', { class: 'note' }, 'These turn themselves off when the app next restarts, including the nightly restart.'),
-      toggle('devtools', 'Developer tools', 'Opens Chromium developer tools and allows browser shortcuts (reload, zoom, inspect).'),
-      toggle('menus', 'Menus and window', 'Shows the app in a normal window with its menu bar and a right-click menu.'),
-      toggle('cursor', 'Mouse pointer', 'Shows the pointer, which is hidden on the touchscreen.'),
-
-      el('h2', {}, 'Settings'),
-      el('div', { class: 'toggle' },
-        el('div', {}, el('strong', {}, 'Daily restart'), el('p', { class: 'muted' }, 'Keeps a display that runs for months from slowing down.')),
-        el('select', {
-          'aria-label': 'Daily restart time',
-          onchange: async (event) => { await api.setSetting('restartAt', event.target.value); },
-        }, ...times.map((time) => el('option', { value: time, ...(time === state.settings.restartAt ? { selected: '' } : {}) }, time === 'off' ? 'Off' : time))),
-      ),
-      el('div', { class: 'toggle' },
-        el('div', {}, el('strong', {}, 'Start at sign-in'), el('p', { class: 'muted' }, 'Opens the exhibit when this computer account signs in.')),
-        el('button', {
-          type: 'button', 'aria-pressed': String(state.settings.startAtLogin),
-          onclick: async () => { const next = await api.setSetting('startAtLogin', !state.settings.startAtLogin); panel({ ...state, ...next, unlocked: true }); },
-        }, state.settings.startAtLogin ? 'On' : 'Off'),
-      ),
-      el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => changePasscode(state) }, 'Change passcode')),
     );
   }
 
@@ -162,6 +291,7 @@
   function filmsSection(state) {
     const films = state.films ?? { total: 0, inFolder: 0, inApp: 0, missing: [], folder: null, folderFound: false };
     const section = el('section', { 'aria-labelledby': 'filmsTitle' });
+    const playback = filmPlayback(state);
     const draw = (current) => {
       const playable = current.inFolder + current.inApp;
       let summary;
@@ -180,10 +310,47 @@
           el('button', { type: 'button', onclick: async () => draw((await api.chooseVideos()).films) }, current.folder ? 'Choose another folder…' : 'Choose the films folder…'),
           ...(current.folder ? [el('button', { type: 'button', onclick: async () => draw((await api.clearVideos()).films) }, 'Stop using the folder')] : []),
         ),
+        playback,
       );
     };
     draw(films);
     return section;
+  }
+
+  // How films play: the reviewed captions and transcript offered or not, and
+  // how loud. Visitors have no volume control; this is the only one. Each
+  // change is saved at once, and the exhibit reopens on its attract screen.
+  function filmPlayback(state) {
+    const box = el('div', { class: 'playback' });
+    const draw = (settings, message = '') => {
+      const save = async (name, value) => {
+        try { draw((await api.setSetting(name, value)).settings, 'Saved. The exhibit has reopened with it.'); } catch (error) { draw(settings, say(error)); }
+      };
+      const onOff = (key, label, help) => el('div', { class: 'toggle' },
+        el('div', {}, el('strong', {}, label), el('p', { class: 'muted' }, help)),
+        el('button', { type: 'button', 'aria-pressed': String(settings[key]), onclick: () => save(key, !settings[key]) }, settings[key] ? 'On' : 'Off'),
+      );
+      box.replaceChildren(
+        el('h2', {}, 'How films play'),
+        onOff('captions', 'Captions', 'The reviewed captions, and the Captions button under each film. Off: films play without them, and the button is gone.'),
+        onOff('transcripts', 'Transcripts', 'The reviewed transcript, and the Transcript button under each film. Off: the button and the transcript are gone.'),
+        ...(!settings.captions || !settings.transcripts
+          ? [el('p', { class: 'note' }, 'Captions and transcripts are how a visitor who cannot hear a film follows it. With them off, those visitors get no words from the films.')]
+          : []),
+        el('div', { class: 'toggle' },
+          el('div', {}, el('strong', {}, 'Volume'), el('p', { class: 'muted' }, 'How loud every film plays. Visitors cannot change it.')),
+          el('div', { class: 'segments', role: 'radiogroup', 'aria-label': 'Film volume' },
+            ...[10, 25, 50, 75, 100].map((percent) => el('button', {
+              type: 'button', role: 'radio', 'aria-checked': String(settings.filmVolume === percent),
+              onclick: () => save('filmVolume', percent),
+            }, `${percent}%`)),
+          ),
+        ),
+        el('p', { class: 'prompt', role: 'status' }, message),
+      );
+    };
+    draw(state.settings);
+    return box;
   }
 
   // The display's content: as delivered, or an update made with the staff
@@ -194,7 +361,7 @@
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
     const short = (id) => String(id ?? '').replace(/^content-/, '').slice(0, 8);
     const run = async (work, message = '') => {
-      try { draw(await work(), message); } catch (error) { draw(state.content, '', error.message); }
+      try { draw(await work(), message); } catch (error) { draw(state.content, '', say(error)); }
     };
     const draw = (next, message = '', problem = '') => {
       const current = next.content ?? next;
@@ -269,7 +436,7 @@
                 const result = await api.exportContent();
                 draw(result, result.exported ? `Exported to ${result.exported.file}. Open it in the staff portal to make the next update.` : '');
               } catch (error) {
-                draw(state.content, '', error.message);
+                draw(state.content, '', say(error));
               }
             },
           }, 'Export current content…'),
@@ -298,7 +465,7 @@
       clearInterval(timer);
       const choose = el('select', { 'aria-label': 'For how long' }, ...connection.minutes.map((minutes) => el('option', { value: String(minutes), ...(minutes === 30 ? { selected: 'selected' } : {}) }, `${minutes} minutes`)));
       const act = async (work) => {
-        try { draw((await work()).connection); } catch (error) { draw(connection, error.message); }
+        try { draw((await work()).connection); } catch (error) { draw(connection, say(error)); }
       };
       const log = connection.log.length
         ? [el('h3', {}, 'What happened'), el('ul', { class: 'log' }, ...connection.log.slice(0, 8).map((entry) => el('li', {}, `${when(entry.at)} · ${entry.what}`)))]
@@ -421,12 +588,133 @@
                 Object.assign(saved, draft);
                 draw('Saved.');
               } catch (error) {
-                draw(error.message);
+                draw(say(error));
               }
             },
           }, 'Save'),
         ),
         el('p', { class: 'prompt', role: 'status' }, message),
+      );
+    };
+    draw();
+    return section;
+  }
+
+  // Hours and minutes as two lists, for a touchscreen with no keyboard.
+  const pad = (n) => String(n).padStart(2, '0');
+  const hourChoices = Array.from({ length: 24 }, (_, h) => pad(h));
+  const minuteChoices = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+  function timePicker(value, onchange, label) {
+    const [hour, minute] = value.split(':');
+    const minutes = minuteChoices.includes(minute) ? minuteChoices : [...minuteChoices, minute].sort();
+    const option = (choice, current) => el('option', { value: choice, ...(choice === current ? { selected: '' } : {}) }, choice);
+    const hours = el('select', { 'aria-label': `${label}: hour`, onchange: () => onchange(`${hours.value}:${mins.value}`) }, ...hourChoices.map((h) => option(h, hour)));
+    const mins = el('select', { 'aria-label': `${label}: minutes`, onchange: () => onchange(`${hours.value}:${mins.value}`) }, ...minutes.map((m) => option(m, minute)));
+    return el('span', { class: 'time' }, hours, el('span', { 'aria-hidden': 'true' }, ':'), mins);
+  }
+
+  function restartPicker(state, refresh) {
+    const at = state.settings.restartAt;
+    const save = async (value) => refresh(await api.setSetting('restartAt', value));
+    if (at === 'off') return el('button', { type: 'button', onclick: () => save('04:00') }, 'Off');
+    return el('span', { class: 'row' },
+      timePicker(at.padStart(5, '0'), save, 'Daily restart'),
+      el('button', { type: 'button', onclick: () => save('off') }, 'Turn off'));
+  }
+
+  // When the PC shuts itself down, so it is off before the power is switched
+  // off at the breakers. Each shutdown is a time and the days it applies to.
+  function shutdownSection(state) {
+    const section = el('section', { class: 'shutdowns' });
+    let rules = (state.shutdowns?.rules ?? []).map(({ text, past, ...rule }) => rule);
+    const now = new Date();
+    const years = [now.getFullYear(), now.getFullYear() + 1, now.getFullYear() + 2];
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const fresh = () => ({ time: '18:00', repeat: 'daily', weekly: [1, 2, 3, 4, 5], monthly: [], dates: [], month: pad(now.getMonth() + 1), day: pad(now.getDate()), year: 'every' });
+    let draft = fresh();
+    let adding = false;
+
+    const save = async (next, message) => {
+      try {
+        const result = await api.setSetting('shutdowns', next);
+        state = { ...state, ...result };
+        rules = next;
+        draft = fresh();
+        adding = false;
+        draw(message);
+      } catch (error) { draw('', say(error)); }
+    };
+    const chips = (items, chosen, pick, label) => el('div', { class: 'chips', role: 'group', 'aria-label': label },
+      ...items.map(([value, text]) => el('button', { type: 'button', 'aria-pressed': String(chosen.includes(value)), onclick: () => pick(value) }, text)));
+    const flip = (list, value) => (list.includes(value) ? list.filter((each) => each !== value) : [...list, value]);
+    const describeDate = (date) => {
+      const parts = date.split('-');
+      const [year, month, day] = parts.length === 3 ? parts : [null, ...parts];
+      return `${Number(day)} ${months[Number(month) - 1]}${year ? ` ${year}` : ', every year'}`;
+    };
+
+    function editor() {
+      const repeatChoice = el('div', { class: 'segments', role: 'radiogroup', 'aria-label': 'Repeats' },
+        ...[['daily', 'Every day'], ['weekly', 'Days of the week'], ['monthly', 'Days of the month'], ['dates', 'Dates in the year']].map(([value, text]) => el('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(draft.repeat === value), onclick: () => { draft.repeat = value; draw(); },
+        }, text)));
+      const days = {
+        daily: () => [],
+        weekly: () => [chips(weekdays.map((name, i) => [i, name]), draft.weekly, (i) => { draft.weekly = flip(draft.weekly, i); draw(); }, 'Days of the week')],
+        monthly: () => [chips([...Array.from({ length: 31 }, (_, i) => [i + 1, String(i + 1)]), ['last', 'Last day']], draft.monthly, (d) => { draft.monthly = flip(draft.monthly, d); draw(); }, 'Days of the month'),
+          el('p', { class: 'muted' }, 'A day a month does not have (the 31st in April) is skipped that month; choose Last day for the end of every month.')],
+        dates: () => {
+          const daysIn = new Date(2024, Number(draft.month), 0).getDate();
+          if (Number(draft.day) > daysIn) draft.day = pad(daysIn);
+          const option = (value, text, current) => el('option', { value, ...(value === current ? { selected: '' } : {}) }, text);
+          return [
+            el('div', { class: 'row' },
+              el('select', { 'aria-label': 'Day', onchange: (e) => { draft.day = e.target.value; } }, ...Array.from({ length: daysIn }, (_, i) => option(pad(i + 1), String(i + 1), draft.day))),
+              el('select', { 'aria-label': 'Month', onchange: (e) => { draft.month = e.target.value; draw(); } }, ...months.map((name, i) => option(pad(i + 1), name, draft.month))),
+              el('select', { 'aria-label': 'Year', onchange: (e) => { draft.year = e.target.value; } }, option('every', 'Every year', draft.year), ...years.map((y) => option(String(y), String(y), draft.year))),
+              el('button', { type: 'button', onclick: () => {
+                const date = draft.year === 'every' ? `${draft.month}-${draft.day}` : `${draft.year}-${draft.month}-${draft.day}`;
+                if (!draft.dates.includes(date)) draft.dates = [...draft.dates, date];
+                draw();
+              } }, 'Add this date'),
+            ),
+            draft.dates.length
+              ? el('ul', { class: 'dates' }, ...draft.dates.map((date) => el('li', {}, describeDate(date), el('button', { type: 'button', onclick: () => { draft.dates = draft.dates.filter((d) => d !== date); draw(); } }, 'Remove'))))
+              : el('p', { class: 'muted' }, 'No dates yet. Choose a day and month (and a year, for one time only), then Add this date.'),
+          ];
+        },
+      }[draft.repeat]();
+      const rule = () => ({ time: draft.time, repeat: draft.repeat, ...(draft.repeat === 'weekly' ? { days: draft.weekly } : {}), ...(draft.repeat === 'monthly' ? { days: draft.monthly } : {}), ...(draft.repeat === 'dates' ? { dates: draft.dates } : {}) });
+      return el('div', { class: 'pending' },
+        el('div', { class: 'toggle' }, el('strong', {}, 'Shut down at'), timePicker(draft.time, (value) => { draft.time = value; }, 'Shutdown time')),
+        el('p', {}, el('strong', {}, 'On')), repeatChoice,
+        ...days,
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'primary', onclick: () => save([...rules, rule()], 'Saved.') }, 'Save this shutdown'),
+          el('button', { type: 'button', onclick: () => { draft = fresh(); adding = false; draw(); } }, 'Cancel'),
+        ),
+      );
+    }
+
+    const draw = (message = '', problem = '') => {
+      const described = state.shutdowns?.rules ?? [];
+      section.replaceChildren(
+        el('h2', {}, 'Shutdown schedule'),
+        el('p', { class: 'muted' }, 'Turns this PC off properly at these times, so it is already off when the power is switched off at the breakers. Set as many as you need: every day, chosen days of the week, chosen days of the month, or dates in the year (holidays, closures).'),
+        ...(state.shutdowns && !state.shutdowns.supported ? [el('p', { class: 'note' }, 'This display is not running Windows, so it will not shut itself down.')] : []),
+        el('p', { class: 'note' }, state.shutdowns?.next ? `Next shutdown: ${state.shutdowns.next}.` : 'No shutdown is scheduled. The PC stays on until its power is switched off.'),
+        described.length
+          ? el('ul', { class: 'versions' }, ...described.map((rule, index) => el('li', { class: 'version' },
+            el('div', {}, el('strong', {}, rule.text), ...(rule.past ? [el('p', { class: 'muted' }, 'All its dates have passed.')] : [])),
+            el('button', { type: 'button', onclick: () => { if (window.confirm(`Remove this shutdown?\n${rule.text}`)) save(rules.filter((_, i) => i !== index), 'Removed.'); } }, 'Remove'))))
+          : el('p', { class: 'muted' }, 'No shutdowns yet.'),
+        adding ? editor() : el('div', { class: 'row' }, el('button', { type: 'button', class: 'primary', onclick: () => { adding = true; draw(); } }, 'Add a shutdown')),
+        el('p', { class: 'muted' }, 'Within two minutes of the app starting, a shutdown is not done, so a PC whose power comes back at a shutdown time stays on. A shutdown missed while the PC was off is not done late.'),
+        el('h2', {}, 'When the power comes back'),
+        el('p', { class: 'muted' }, 'Windows cannot switch a PC on. It starts by itself when power returns only if its BIOS/UEFI setting for that (often "Restore on AC power loss" or "After power failure") is set to Power On, not Last State: after a proper shutdown the last state is off. The staff guide explains how to set it, and to test it with Shut down the PC.'),
+        el('p', { class: 'prompt', role: 'status' }, message),
+        ...(problem ? [el('p', { class: 'error', role: 'alert' }, problem)] : []),
       );
     };
     draw();
@@ -452,5 +740,5 @@
     ask('Choose a new passcode (4 to 12 digits)');
   }
 
-  render().catch((error) => { view.textContent = error.message; });
+  render().catch((error) => { view.textContent = say(error); });
 })();

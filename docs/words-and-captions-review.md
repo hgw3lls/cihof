@@ -9,8 +9,8 @@ waits for somebody to decide it.
 
 The words the exhibit says in its own voice, outside anybody's biography, read
 for stock phrasing, padding and lines that tell a visitor how to feel. There
-was little of it. The sheet proposes 11 changes: the attract tagline, one line
-on the compare card, five tour descriptions, and four spellings where the
+was little of it. The sheet proposes 14 changes: the attract tagline, one line
+on the compare card, five tour descriptions, and seven spellings where the
 exhibit wrote British English beside its American "Honored for".
 
 Each row gives the words now, the proposal and why. Write `accept`, `reject`
@@ -21,8 +21,9 @@ or your own wording in **decision**.
   `npm run text:apply` / `npm run tours:apply`. Once changed, they are held
   back from the display until they are approved again.
 - **The exhibit's code wording** (the compare card, How this works, two
-  screen-reader labels) is changed by the developer once decided. No approval
-  changes.
+  screen-reader labels, and three more spellings found while making them: the
+  Connections heading and hint, and the website's home page description) was
+  changed on 17 November 2026; those rows say `accept`. No approval changed.
 
 Left alone: the About words (the Hall's own, from its website), the
 biographies and the story sections (each person's profile, with its own
